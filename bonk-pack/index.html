@@ -55,21 +55,23 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}button:disabled{o
 #card h2{font-size:40px}#card p{margin:0;font-size:17px}#card canvas{width:170px;height:150px;margin:auto}
 .stars{font-size:44px;line-height:1;color:var(--gold);letter-spacing:6px}.stars s{text-decoration:none;color:#ffffff30}
 @media(max-height:640px){.pal{height:62px}.pal canvas{width:44px;height:44px}#play{gap:6px}}
-@media(prefers-reduced-motion:reduce){.pal.ready{animation:none}#tip{animation:none}.pal i,body{transition:none}}
+.snd{display:flex;gap:8px}.snd button{white-space:nowrap;padding:0 12px}#mute{padding:0 11px;display:flex;align-items:center}#mute .x,#mute.off .w{display:none}#mute.off .x{display:inline}
+.stars i{font-style:normal;display:inline-block;animation:star .35s backwards cubic-bezier(.3,1.8,.5,1)}@keyframes star{from{transform:scale(0) rotate(-90deg)}}
+@media(prefers-reduced-motion:reduce){.stars i{animation:none}.pal.ready{animation:none}#tip{animation:none}.pal i,body{transition:none}}
 </style>
 </head>
 <body>
 <section id="map" class="view">
 <div id="hero"><canvas id="poster" role="img" aria-label="A dizzy monster in front of your pack"></canvas><h1>Bonk Pack</h1></div>
 <button class="go" id="next">Play stage 1</button>
-<div class="row"><div><b class="big" id="cookies" style="font-size:22px">0 cookies</b></div><button id="sound">Sound on</button></div>
+<div class="row"><div><b class="big" id="cookies" style="font-size:22px">0 cookies</b></div><div class="snd"><button id="music">Music on</button><button id="sound">Sound on</button></div></div>
 <div id="lands" style="display:grid;gap:12px"></div>
 <h2 style="font-size:26px;margin-top:6px">Your pack</h2>
 <div class="team" id="team"></div>
 <p style="margin:4px 0 20px;font-size:14px">Swap icons to line up three or more. Four in a row makes a saw, an L or T makes a bomb, five makes a Maw. Tap any of those to set it off. Finish every mission and bonk the monster to clear a room.</p>
 </section>
 <main id="play" class="view" hidden>
-<header><button id="quit" aria-label="Back to map">Map</button><div id="where"><b></b><span></span></div><div id="left"><b>0</b>moves</div></header>
+<header><button id="quit" aria-label="Back to map">Map</button><div id="where"><b></b><span></span></div><button id="mute" aria-label="Mute"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M3 9v6h4l6 5V4L7 9z"/><path class="w" d="M16 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path class="x" d="M16.5 9.5l5 5m0-5l-5 5" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></button><div id="left"><b>0</b>moves</div></header>
 <div id="tasks"></div>
 <div id="stage"><canvas id="game" role="img" aria-label="A monster above a board of icons. Drag an icon to swap it."></canvas><div id="tip" role="status" hidden><canvas></canvas><span></span></div></div>
 <div id="pack"></div>
@@ -78,6 +80,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}button:disabled{o
 <div id="sheet" hidden><div id="card" role="dialog" aria-modal="true"></div></div>
 <script src="logic.js"></script>
 <script src="art.js"></script>
+<script src="sound.js"></script>
 <script>
 {
 const $ = (i) => document.getElementById(i), N = Bonk.N, TAU = Math.PI * 2;
@@ -88,11 +91,15 @@ while (save.stars[save.top] && save.top < Bonk.STAGES) save.top++; // more stage
 const keep = () => store('bonk-save', save);
 let S = null, busy = false, queued = null, sel = -1, idle = 0, hint = null;
 
-// ---------- sound: bouncy ----------
-let ac = null;
-function wake() { try { if (!ac) { ac = new (window.AudioContext || window.webkitAudioContext)(); } if (ac.state === 'suspended') ac.resume().catch(() => {}); } catch (e) { ac = null; } }
-function tone(f, to, len, vol, type = 'sine', when = 0) { if (!ac || save.quiet) return; const t = ac.currentTime + when, o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + len); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + len); }
-function boing(size, when = 0) { tone(240 - size * 90, 520 - size * 120, 0.1 + size * 0.1, 0.1 + size * 0.06, 'sine', when); tone(900, 500, 0.05, 0.03, 'triangle', when); }
+// ---------- sound (made in sound.js) ----------
+if (save.music === undefined) save.music = !save.quiet; // before, one switch did both
+const wake = Sound.wake, fx = Sound.fx;
+const monSize = () => [1, 1.18, 1.7][S.room] * (0.88 + (S.stage * 7 % 5) * 0.06); // bigger monsters have deeper voices
+function sounds() { // match the switches to what's saved
+  Sound.set(save.music, !save.quiet); $('music').textContent = save.music ? 'Music on' : 'Music off'; $('sound').textContent = save.quiet ? 'Sound off' : 'Sound on';
+  const on = save.music || !save.quiet; $('mute').className = on ? '' : 'off'; $('mute').setAttribute('aria-label', on ? 'Mute' : 'Unmute');
+}
+const band = (soft) => Sound.music(S.bonus ? 'secret' : Art.world(S.stage), { soft, boss: S.room === 2 && !S.bonus });
 const buzz = (n) => { try { if (navigator.vibrate && !save.quiet) navigator.vibrate(n); } catch (e) { /* not allowed */ } };
 
 // ---------- the canvas: monster scene on top, board below ----------
@@ -125,7 +132,7 @@ function toss(x, y, n) { for (let i = 0; i < n; i++) { const a = -Math.PI * Math
 function bonk(power) { // the monster takes a hit
   const x = mon.x + (Math.random() - 0.5) * mon.r, y = mon.y + (Math.random() - 0.7) * mon.r;
   mon.hurt = Math.min(1, 0.55 + power); puff(x, y, 10 + power * 26, 200 + power * 180, 160); rings.push({ x, y, life: 0.3, r: 22 + power * 40 });
-  if (!calm) shake = Math.min(12, shake + 2 + power * 8); boing(Math.min(1, power));
+  if (!calm) shake = Math.min(12, shake + 2 + power * 8); fx('bonk', { p: Math.min(1, power) });
 }
 let rings = [], babies = [];
 function drawBig(c, b) { c.save(); c.translate(b.x, b.y); c.rotate(b.a); c.scale(b.r, b.r); if (b.k === 0) Art.star(c, 0, 0, 1.1, '#ffc928', 0.18); else Art.cookie(c); c.restore(); }
@@ -214,10 +221,10 @@ const YELL = ['', '', 'Nice!', 'Sweet!', 'Super!', 'Bonkers!', 'BONK STORM!'];
 async function play(turn) {
   busy = true; sel = -1; hint = null; let end = null; if (tipOn) nextTip();
   for (const e of turn) {
-    if (e.t === 'swap') { settle(110); tone(300, 420, 0.07, 0.06); await wait(120); }
-    if (e.t === 'stuck') { const v = look.get(S.g[e.k].id); tone(900, 700, 0.06, 0.06, 'square'); tone(700, 900, 0.06, 0.05, 'square', 0.07); for (const d of [0.12, -0.12, 0.08, 0]) { v.x1 = e.k % N + d; v.x0 = v.x; v.t0 = performance.now(); v.ms = 45; await wait(45); } }
-    if (e.t === 'creep') { const [x, y] = cxy(e.k); puff(px(x), py(y), 8, 90, 20, '#c8f03c'); tone(220, 90, 0.2, 0.1); say('Goo!', px(x), py(y), 22, '#c8f03c'); hud(); await wait(160); }
-    if (e.t === 'nope') { settle(110); tone(150, 90, 0.12, 0.1); await wait(120); }
+    if (e.t === 'swap') { settle(110); fx('swap'); await wait(120); }
+    if (e.t === 'stuck') { const v = look.get(S.g[e.k].id); fx('rattle'); for (const d of [0.12, -0.12, 0.08, 0]) { v.x1 = e.k % N + d; v.x0 = v.x; v.t0 = performance.now(); v.ms = 45; await wait(45); } }
+    if (e.t === 'creep') { const [x, y] = cxy(e.k); puff(px(x), py(y), 8, 90, 20, '#c8f03c'); fx('goo'); say('Goo!', px(x), py(y), 22, '#c8f03c'); hud(); await wait(160); }
+    if (e.t === 'nope') { settle(110); fx('nope'); await wait(120); }
     if (e.t === 'pop') {
       const now = performance.now(), n = e.popped.length, sum = [0, 0, 0, 0, 0], seen = S.tasks.map((q) => q.got);
       let mx = 0, my = 0;
@@ -227,41 +234,40 @@ async function play(turn) {
         if (p.c >= 0) puff(px(x), py(y), n > 14 ? 3 : 5, 170, 60, Art.COL[p.c][0]);
       }
       e.made.forEach((m) => { const g = S.g[m.k]; look.set(g.id, { p: g, x: m.k % N, y: cxy(m.k)[1], x0: 0, y0: 0, x1: -9, y1: -9, t0: now, ms: 1 }); });
-      settle(1); boing(Math.min(1, n / 16)); tone(330 * 1.12 ** e.chain, 660 * 1.12 ** e.chain, 0.12, 0.07, 'triangle'); buzz(n > 8 ? 30 : 12);
-      if (e.fired.length && !calm) { shake = Math.min(14, shake + 5 + e.fired.length * 2); tone(140, 50, 0.25, 0.22); }
+      settle(1); fx('pop', { n, chain: e.chain }); Sound.heat(n * 0.03 + e.chain * 0.05); buzz(n > 8 ? 30 : 12);
+      if (e.fired.length) { fx('blast', { n: e.fired.length }); if (!calm) shake = Math.min(14, shake + 5 + e.fired.length * 2); }
       mx /= n; my /= n;
       if (e.chain > 1) say(YELL[Math.min(6, e.chain)], W / 2, top + 60, 28 + e.chain * 4, '#ffc928', 1);
       if (S.bonus) { if (S.loot < Bonk.LOOT) say(`+${n} cookies`, mx, my, 26, '#fff3d6'); }
       else {
         // Your creatures jump out of the board and bonk it.
         const biters = sum.map((q, c) => [q, c]).filter((q) => q[0]).sort((a, b) => b[0] - a[0]).slice(0, 3), part = Math.min(1, e.dmg / S.max * 2.2);
-        if (e.dmg) biters.forEach(([, c], i) => shots.push({ x: mx, y: my, tx: mon.x + (i - 1) * 16, ty: mon.y, bend: (Math.random() - 0.5) * 190, r: 21, c, k: -i * 0.22, hit: () => { bonk(part / biters.length + 0.08); if (!i) say('-' + e.dmg, mon.x + (Math.random() - 0.5) * 60, mon.y - mon.r * 0.5, 30 + Math.min(26, e.dmg * 0.5)); } }));
-        else boing(0.2);
+        if (e.dmg) biters.forEach(([, c], i) => shots.push({ x: mx, y: my, tx: mon.x + (i - 1) * 16, ty: mon.y, bend: (Math.random() - 0.5) * 190, r: 21, c, k: -i * 0.22, hit: () => { bonk(part / biters.length + 0.08); if (!i) fx('ouch', { size: monSize(), p: part }); if (!i) say('-' + e.dmg, mon.x + (Math.random() - 0.5) * 60, mon.y - mon.r * 0.5, 30 + Math.min(26, e.dmg * 0.5)); } }));
       }
-      if (e.made.length) tip('special');
-      if (e.popped.some(({ p }) => p.l)) { tone(1200, 1800, 0.1, 0.07, 'square'); say('Free!', mx, my - 24, 26, '#7dffb0'); }
-      if (e.crack) { tone(700, 200, 0.18, 0.12, 'square'); say(['', 'Crack!', 'Crrrack!', 'It opens!'][S.trap.hits], px(S.trap.k % N), py(cxy(S.trap.k)[1]), 24, '#c9b8ff'); }
-      e.thawed.forEach((k) => { const [x, y] = cxy(k); puff(px(x), py(y), 7, 150, 40, '#c9f4ff'); }); if (e.thawed.length) tone(1500, 2300, 0.12, 0.05, 'triangle');
-      S.tasks.forEach((q, i) => { if (q.got >= q.n && seen[i] < q.n) cheer(q); });
+      if (e.made.length) { fx('special', { late: 0.1 }); tip('special'); }
+      if (e.popped.some(({ p }) => p.l)) { fx('chains'); say('Free!', mx, my - 24, 26, '#7dffb0'); }
+      if (e.crack) { fx('crack', { n: S.trap.hits }); say(['', 'Crack!', 'Crrrack!', 'It opens!'][S.trap.hits], px(S.trap.k % N), py(cxy(S.trap.k)[1]), 24, '#c9b8ff'); }
+      e.thawed.forEach((k) => { const [x, y] = cxy(k); puff(px(x), py(y), 7, 150, 40, '#c9f4ff'); }); if (e.thawed.length) fx('ice', { n: e.thawed.length });
+      S.tasks.forEach((q, i) => { if (q.t === 'goo' && q.got > seen[i]) fx('mop'); if (q.got >= q.n && seen[i] < q.n) cheer(q); });
       hud(); await wait(175);
     }
-    if (e.t === 'hatch') { for (const { k, p } of e.out) { look.delete(p.id); const [x, y] = cxy(k); puff(px(x), py(y), 16, 190, 90, '#fff7e2'); babies.push({ x: px(x), y: py(y), life: 1.5 }); say('Hatched!', px(x), py(y) - 20, 26, '#ffc928'); } tone(700, 1500, 0.2, 0.12, 'triangle'); const q = S.tasks.find((o) => o.t === 'eggs'); if (q.got >= q.n) cheer(q); hud(); await wait(260); }
+    if (e.t === 'hatch') { for (const { k, p } of e.out) { look.delete(p.id); const [x, y] = cxy(k); puff(px(x), py(y), 16, 190, 90, '#fff7e2'); babies.push({ x: px(x), y: py(y), life: 1.5 }); say('Hatched!', px(x), py(y) - 20, 26, '#ffc928'); } fx('hatch'); const q = S.tasks.find((o) => o.t === 'eggs'); if (q.got >= q.n) cheer(q); hud(); await wait(260); }
     if (e.t === 'fall') { settle(150, e.born); await wait(250); }
-    if (e.t === 'power') { say(Bonk.PACK[e.h].name + '!', W / 2, top + 50, 40, Art.COL[e.h][0], 1); tone(200, 800, 0.3, 0.12, 'sawtooth'); hud(); await wait(260); }
-    if (e.t === 'bonk') { shots.push({ x: W / 2, y: H, tx: mon.x, ty: mon.y, bend: 0, r: 60, c: 0, k: 0, hit: () => { bonk(0.95); toss(mon.x, mon.y, 4); say('-' + e.dmg, mon.x, mon.y, 60); } }); await wait(420); hud(); }
-    if (e.t === 'morph') { S.g.forEach((p) => { const v = look.get(p.id); if (v) v.p = p; }); tone(400, 1200, 0.25, 0.08, 'triangle'); await wait(330); }
-    if (e.t === 'moves') { say('+3 moves', W / 2, top + 100, 40, '#52dd4b', 1.1); tone(400, 900, 0.3, 0.12); hud(); await wait(250); }
+    if (e.t === 'power') { say(Bonk.PACK[e.h].name + '!', W / 2, top + 50, 40, Art.COL[e.h][0], 1); fx('chirp', { who: e.h }); hud(); await wait(260); }
+    if (e.t === 'bonk') { shots.push({ x: W / 2, y: H, tx: mon.x, ty: mon.y, bend: 0, r: 60, c: 0, k: 0, hit: () => { bonk(0.95); fx('ouch', { size: monSize(), p: 1 }); toss(mon.x, mon.y, 4); say('-' + e.dmg, mon.x, mon.y, 60); } }); await wait(420); hud(); }
+    if (e.t === 'morph') { S.g.forEach((p) => { const v = look.get(p.id); if (v) v.p = p; }); fx('morph'); await wait(330); }
+    if (e.t === 'moves') { say('+3 moves', W / 2, top + 100, 40, '#52dd4b', 1.1); fx('moves'); hud(); await wait(250); }
     if (e.t === 'dead') { await wait(260); await burst(e.last); }
-    if (e.t === 'room') { paintRoom(); mon.gone = false; mon.fly = 0; mon.in = 1; mon.hp = 1; hud(); say(S.room === 2 ? 'Boss!' : 'Room 2', W / 2, top + 70, 46, '#ffc928', 1.2); await wait(420); boing(0.3); roomTips(); }
+    if (e.t === 'room') { paintRoom(); mon.gone = false; mon.fly = 0; mon.in = 1; mon.hp = 1; hud(); say(S.room === 2 ? 'Boss!' : 'Room 2', W / 2, top + 70, 46, '#ffc928', 1.2); band(); if (S.room === 2) { fx('boss', { duck: 0.9 }); await wait(420); fx('hello', { size: monSize(), late: 0.45 }); } else { fx('room'); await wait(420); fx('hello', { size: monSize() }); } roomTips(); }
     if (e.t === 'down' || e.t === 'up') {
-      await wait(200); look.forEach((v) => { v.x0 = v.x; v.y0 = v.y; v.x1 = v.x; v.y1 = v.y + N + 1; v.fall = true; v.t0 = performance.now(); v.ms = 330; }); tone(e.t === 'down' ? 700 : 200, e.t === 'down' ? 80 : 900, 0.45, 0.16); await wait(340);
-      look.clear(); paintRoom(); settle(1); hud(); say(e.t === 'down' ? 'Secret level!' : 'Back up!', W / 2, top + 80, 42, '#ffc928', 1.4); if (e.t === 'down') say('4 free moves. Grab cookies!', W / 2, top + 115, 23, '#fff', 1.7); await wait(400);
+      await wait(200); look.forEach((v) => { v.x0 = v.x; v.y0 = v.y; v.x1 = v.x; v.y1 = v.y + N + 1; v.fall = true; v.t0 = performance.now(); v.ms = 330; }); fx(e.t); await wait(340);
+      look.clear(); paintRoom(); band(); settle(1); hud(); say(e.t === 'down' ? 'Secret level!' : 'Back up!', W / 2, top + 80, 42, '#ffc928', 1.4); if (e.t === 'down') say('4 free moves. Grab cookies!', W / 2, top + 115, 23, '#fff', 1.7); await wait(400);
     }
     if (e.t === 'shuffle') { look.clear(); settle(1); say('Shuffled', W / 2, top + 100, 34); await wait(300); }
     if (e.t === 'lose') end = 'lose'; if (S.end === 'win') end = 'win';
   }
   hud(); busy = false; idle = performance.now(); if (!S.end && S.charge.some((c) => c >= Bonk.CHARGE)) tip('power');
-  if (end) { queued = null; if (end === 'win') cash(); await wait(500); sheet(); return; }
+  if (end) { queued = null; if (end === 'win') cash(); else fx('lose', { duck: 1.6 }); await wait(500); sheet(); return; }
   if (queued) { const q = queued; queued = null; q(); }
 }
 // ---------- tips: each one shows once, the first time it matters ----------
@@ -285,11 +291,11 @@ function nextTip() {
   art(el.firstChild, 50, 50, (c) => { c.translate(25, 27); c.scale(18, 18); Art.pal(c, who, 0.4); }); el.style.animation = 'none'; el.offsetWidth; el.style.animation = '';
 }
 const roomTips = () => { if (S.trap) tip('trap'); S.tasks.forEach((q) => tip(q.t)); };
-const cheer = (q) => { say('Mission done!', W / 2, top + 100, 36, '#7dffb0', 1.3); [0, 4, 7, 12].forEach((n, i) => tone(523 * 2 ** (n / 12), 523 * 2 ** (n / 12), 0.2, 0.09, 'triangle', i * 0.07)); };
+const cheer = (q) => { say('Mission done!', W / 2, top + 100, 36, '#7dffb0', 1.3); fx('mission', { duck: 0.5, late: 0.12 }); };
 async function burst(last) {
-  const big = last ? 1.6 : 1; mon.hurt = 1; tone(300, 1200, 0.5, 0.12, 'triangle'); await wait(160);
+  const big = last ? 1.6 : 1; mon.hurt = 1; fx('bye', { size: monSize() }); await wait(160);
   mon.gone = true; puff(mon.x, mon.y, 110 * big, 430, 320); toss(mon.x, mon.y, Math.round(10 * big)); if (!calm) shake = 10;
-  boing(1); [0, 4, 7, 12, 16].forEach((n, i) => tone(392 * 2 ** (n / 12), 392 * 2 ** (n / 12), 0.25, 0.1, 'triangle', 0.1 + i * 0.08)); buzz([40, 30, 60]); say(last ? 'BONKED!' : 'Bonk!', W / 2, mon.y, last ? 60 : 54, '#ffc928', 1.2); await wait(last ? 1100 : 850);
+  fx('bonk', { p: 1 }); if (last) fx('win', { duck: 1.5, late: 0.15 }); buzz([40, 30, 60]); say(last ? 'BONKED!' : 'Bonk!', W / 2, mon.y, last ? 60 : 54, '#ffc928', 1.2); await wait(last ? 1100 : 850);
 }
 function cash() {
   const s = Bonk.stars(S), t = Bonk.pay(S); save.cookies += t; save.stars[S.stage] = Math.max(save.stars[S.stage] || 0, s);
@@ -300,7 +306,7 @@ function act(gen) { wake(); idle = performance.now(); hint = null; if (S.end || 
 // ---------- screens ----------
 const art = (c, w, h, draw) => { c.width = w * 3; c.height = h * 3; const q = c.getContext('2d'); q.scale(3, 3); draw(q); };
 $('pack').innerHTML = Bonk.PACK.map((p, i) => `<button class="pal" id="pal${i}" style="--c:${Art.COL[i][0]}" aria-label="${p.name}: ${p.power}"><i></i><canvas></canvas><span>${p.name}</span></button>`).join('');
-Bonk.PACK.forEach((p, i) => { art($('pal' + i).querySelector('canvas'), 56, 56, (c) => { c.translate(28, 30); c.scale(19, 19); Art.pal(c, i, 0.4); }); $('pal' + i).onclick = () => { if (!S) return; if (S.charge[i] < Bonk.CHARGE) { say(`${p.power}: ${S.charge[i]} of ${Bonk.CHARGE}`, W / 2, H - 20, 21, '#fff', 1.3); return; } act(() => Bonk.use(S, i)); }; });
+Bonk.PACK.forEach((p, i) => { art($('pal' + i).querySelector('canvas'), 56, 56, (c) => { c.translate(28, 30); c.scale(19, 19); Art.pal(c, i, 0.4); }); $('pal' + i).onclick = () => { if (!S) return; wake(); if (S.charge[i] < Bonk.CHARGE) { fx('chirp', { who: i }); say(`${p.power}: ${S.charge[i]} of ${Bonk.CHARGE}`, W / 2, H - 20, 21, '#fff', 1.3); return; } act(() => Bonk.use(S, i)); }; });
 const ICON = ['hearts', 'eyes', 'skulls', 'potions', 'bats'];
 const label = (q) => (q.t === 'collect' ? `Collect ${ICON[q.c]}` : q.t === 'ice' ? 'Break the ice' : q.t === 'eggs' ? `Bring ${q.n > 1 ? 'eggs' : 'the egg'} down` : q.t === 'chains' ? 'Break the chains' : q.t === 'goo' ? 'Clean up the goo' : 'Match 4 or more');
 function chips(el, tasks, plan) {
@@ -310,7 +316,7 @@ function chips(el, tasks, plan) {
 }
 // What this stage asks of you, room by room.
 function plan(stage) {
-  paint(stage); $('sheet').hidden = false; const c = $('card');
+  paint(stage); Sound.danger(false); Sound.music(Art.world(stage), { soft: true }); $('sheet').hidden = false; const c = $('card');
   c.innerHTML = `<h2>Stage ${stage}</h2><div class="plan">${[0, 1, 2].map((r) => `<div class="room"><h3>${r === 2 ? 'Boss' : `Room ${r + 1}`}: bonk ${Art.nameOf(stage, r)}</h3><div></div></div>`).join('')}</div><button class="go" id="begin">Go</button><button id="nah">Back</button>`;
   [...c.querySelectorAll('.room > div')].forEach((d, r) => chips(d, Bonk.missions(stage, r), true));
   $('begin').onclick = () => { wake(); enter(stage); }; $('nah').onclick = map;
@@ -319,22 +325,22 @@ function hud() {
   $('where').firstChild.textContent = S.bonus ? 'Secret level' : `Stage ${S.stage}`; $('where').lastChild.textContent = S.bonus ? 'Free moves' : S.room === 2 ? 'Boss room' : `Room ${S.room + 1} of 3`;
   chips($('tasks'), S.tasks); $('tasks').style.opacity = S.bonus ? 0.35 : 1;
   const n = S.bonus ? S.bonus.left : S.left; $('left').firstChild.textContent = n; $('left').className = !S.bonus && n <= 3 ? 'low' : '';
-  S.charge.forEach((c, i) => { const b = $('pal' + i); b.firstChild.style.height = c / Bonk.CHARGE * 100 + '%'; b.classList.toggle('ready', c >= Bonk.CHARGE); });
+  S.charge.forEach((c, i) => { const b = $('pal' + i); b.firstChild.style.height = c / Bonk.CHARGE * 100 + '%'; if (c >= Bonk.CHARGE && !b.classList.contains('ready') && busy) fx('ready', { late: 0.15 }); b.classList.toggle('ready', c >= Bonk.CHARGE); }); Sound.danger(!S.bonus && !S.end && n <= 3);
 }
 const paint = (st) => document.documentElement.style.setProperty('--page', Art.ROOMS[Art.world(st)].page);
 function enter(stage, saved) {
   S = saved || Bonk.fresh(stage, save.lv); S.goo = S.goo || []; look.clear(); bits = []; bigs = []; rings = []; babies = []; shots = []; words = []; queued = null; busy = false; sel = -1; hint = null;
   mon.gone = false; mon.fly = 0; mon.in = saved ? 0 : 1; mon.hp = S.hp / S.max; paint(S.stage); $('map').hidden = true; $('sheet').hidden = true; $('play').hidden = false;
-  W = 0; layout(); settle(1); hud(); idle = performance.now(); tipQueue = []; tipOn = null; $('tip').hidden = true; if (S.end) sheet(); else { if (S.stage === 1) { tip('swap'); if (tipOn) idle -= 4600; } roomTips(); }
+  W = 0; layout(); settle(1); hud(); band(); if (!saved) fx('hello', { size: monSize(), late: 0.35 }); idle = performance.now(); tipQueue = []; tipOn = null; $('tip').hidden = true; if (S.end) sheet(); else { if (S.stage === 1) { tip('swap'); if (tipOn) idle -= 4600; } roomTips(); }
 }
 function map() {
-  S = null; $('play').hidden = true; $('sheet').hidden = true; $('map').hidden = false; words = []; shots = []; paint(save.top);
-  $('next').textContent = `Play stage ${save.top}`; $('sound').textContent = save.quiet ? 'Sound off' : 'Sound on'; $('cookies').textContent = `${save.cookies} cookies to spend`;
+  S = null; $('play').hidden = true; $('sheet').hidden = true; $('map').hidden = false; words = []; shots = []; paint(save.top); Sound.danger(false); Sound.music(Art.world(save.top), { soft: true }); sounds();
+  $('next').textContent = `Play stage ${save.top}`; $('cookies').textContent = `${save.cookies} cookies`;
   $('lands').innerHTML = Art.ROOMS.map((r, w) => `<div class="land" style="background:${r.wall}"><h2>${r.name}</h2><div class="nodes">${[1, 2, 3, 4, 5].map((q) => { const s = w * 5 + q, st = save.stars[s] || 0, open = s <= save.top; return `<button class="node${s === save.top && !st ? ' now' : ''}" id="s${s}" ${open ? '' : 'disabled'} aria-label="Stage ${s}, ${open ? st + ' of 3 stars' : 'locked'}">${s}<em>${[0, 1, 2].map((i) => `<u class="${st ? 'on' : ''}${i === 2 ? ' boss' : ''}"></u>`).join('')}</em><small>${st ? st + '/3 stars' : open ? 'Play' : 'Locked'}</small></button>`; }).join('')}</div></div>`).join('');
   for (let s = 1; s <= save.top; s++) $('s' + s).onclick = () => { wake(); plan(s); };
   $('team').innerHTML = Bonk.PACK.map((p, i) => `<div class="mate"><canvas></canvas><div><b>${p.name}, level ${save.lv[i]}</b><span>${p.power}. Hits for ${Bonk.power(save.lv[i])}x.</span></div><button id="up${i}" ${save.cookies < Bonk.cost(save.lv[i]) ? 'disabled' : ''} aria-label="Level up ${p.name} for ${Bonk.cost(save.lv[i])} cookies">Up: ${Bonk.cost(save.lv[i])}</button></div>`).join('');
   [...document.querySelectorAll('.mate canvas')].forEach((c, i) => art(c, 52, 52, (q) => { q.translate(26, 28); q.scale(18, 18); Art.pal(q, i, 0.4); }));
-  Bonk.PACK.forEach((p, i) => { $('up' + i).onclick = () => { const c = Bonk.cost(save.lv[i]); if (save.cookies < c) return; save.cookies -= c; save.lv[i]++; keep(); wake(); tone(300, 900, 0.3, 0.14, 'triangle'); boing(0.3); map(); }; });
+  Bonk.PACK.forEach((p, i) => { $('up' + i).onclick = () => { const c = Bonk.cost(save.lv[i]); if (save.cookies < c) return; save.cookies -= c; save.lv[i]++; keep(); wake(); fx('levelup'); fx('chirp', { who: i, late: 0.4 }); map(); }; });
 }
 const pv = $('poster'), pc = pv.getContext('2d'), pg = document.createElement('canvas'); let pw = 0, pstage = 0;
 function poster() { // the title picture, alive
@@ -345,21 +351,26 @@ function poster() { // the title picture, alive
   [[0, 0.12, 0.8, 27], [4, 0.27, 0.5 + Math.sin(clock * 3) * 0.02, 22], [3, 0.42, 0.88, 21], [2, 0.29, 0.86, 26], [1, 0.12, 0.5, 0]].forEach(([i, x, y, r]) => { if (!r) return; pc.save(); pc.translate(w * x, h * y - Math.abs(Math.sin(clock * 4 + i)) * 7); pc.scale(r, r); Art.pal(pc, i, clock, true); pc.restore(); });
 }
 function sheet() {
-  const c = $('card'); $('sheet').hidden = false;
+  const c = $('card'); $('sheet').hidden = false; band(true); Sound.danger(false);
   if (S.end === 'win') {
     const s = Bonk.stars(S), end = S.stage === Bonk.STAGES;
-    c.innerHTML = `<h2>${end ? 'You bonked them all' : 'Stage cleared'}</h2><div class="stars" role="img" aria-label="${s} of 3 stars">${'★'.repeat(s)}<s>${'★'.repeat(3 - s)}</s></div><p>You won <b>${Bonk.pay(S)} cookies</b>${S.loot ? `, with ${S.loot} from the secret level` : ''}.</p><button class="go" id="on">${end ? 'Back to the map' : `Stage ${S.stage + 1}`}</button><button id="shop">Level up your pack</button>`;
+    c.innerHTML = `<h2>${end ? 'You bonked them all' : 'Stage cleared'}</h2><div class="stars" role="img" aria-label="${s} of 3 stars">${[0, 1, 2].slice(0, s).map((i) => `<i style="animation-delay:${0.15 + i * 0.28}s">★</i>`).join('')}<s>${'★'.repeat(3 - s)}</s></div><p>You won <b>${Bonk.pay(S)} cookies</b>${S.loot ? `, with ${S.loot} from the secret level` : ''}.</p><button class="go" id="on">${end ? 'Back to the map' : `Stage ${S.stage + 1}`}</button><button id="shop">Level up your pack</button>`;
+    for (let i = 0; i < s; i++) setTimeout(() => { if ($('on')) fx('star', { i }); }, 200 + i * 280);
     $('on').onclick = () => { if (end) map(); else plan(S.stage + 1); };
     $('shop').onclick = () => { map(); $('team').scrollIntoView({ block: 'center' }); };
   } else {
     c.innerHTML = `<h2>Out of moves</h2><canvas></canvas><p>${[S.hp ? `${Art.nameOf(S.stage, S.room)} has ${S.hp} health left` : '', ...S.tasks.filter((q) => q.got < q.n).map((q) => `${label(q)}: ${q.got} of ${q.n}`)].filter(Boolean).join('. ')}.</p>${S.helped ? '' : '<button class="go" id="five">Take 5 free moves</button>'}<button ${S.helped ? 'class="go"' : ''} id="retry">Try again</button><button id="home">Map</button>`;
     art(c.querySelector('canvas'), 170, 150, (q) => { q.translate(85, 82); q.scale(55, 55); Art.monster(q, S.stage, S.room, S.hp / S.max, 1, 0); });
-    if ($('five')) $('five').onclick = () => { Bonk.help(S); $('sheet').hidden = true; hud(); idle = performance.now(); };
+    if ($('five')) $('five').onclick = () => { Bonk.help(S); $('sheet').hidden = true; hud(); band(); fx('moves'); idle = performance.now(); };
     $('retry').onclick = () => enter(S.stage); $('home').onclick = map;
   }
 }
 $('next').onclick = () => { wake(); plan(save.top); };
-$('sound').onclick = () => { save.quiet = !save.quiet; keep(); $('sound').textContent = save.quiet ? 'Sound off' : 'Sound on'; wake(); boing(0.5); };
+const flip = () => { keep(); sounds(); wake(); fx('tap'); };
+$('sound').onclick = () => { save.quiet = !save.quiet; flip(); };
+$('music').onclick = () => { save.music = !save.music; flip(); };
+$('mute').onclick = () => { const on = save.music || !save.quiet; save.music = !on; save.quiet = on; flip(); };
+document.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !b.classList.contains('pal') && !b.id.startsWith('up')) { wake(); fx('tap'); } }, true);
 let sure = 0; $('quit').onclick = () => { if (busy) return; if (Date.now() - sure > 2500) { sure = Date.now(); $('quit').textContent = 'Leave?'; setTimeout(() => { $('quit').textContent = 'Map'; }, 2500); return; } $('quit').textContent = 'Map'; sure = 0; map(); };
 
 // ---------- touch ----------

@@ -8,6 +8,7 @@ Open `bonk-pack/index.html` in a browser to play. There's nothing to install or 
 |---|---|
 | `logic.js` | The rules: matching, special pieces, missions, powers, difficulty settings (`T`) |
 | `art.js` | Every picture, drawn in code: icons, the pack, monsters, worlds |
-| `index.html` | The screens, animation, sound and touch controls |
+| `sound.js` | All the music and sound, made in code: a tune for each world, the drums, the voices |
+| `index.html` | The screens, animation and touch controls |
 | `bots.js` | Bots that play every stage to check the difficulty: `node bonk-pack/bots.js` |
 | `test.js` | Plays thousands of random turns looking for dead ends and stuck stages: `node bonk-pack/test.js` |
