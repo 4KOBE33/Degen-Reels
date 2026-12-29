@@ -181,7 +181,7 @@ def render(path, w=960, samples=32, bloom=1.0, fog=None, exposure=0, aspect=9 / 
         cd = n.new('ShaderNodeCameraData'); em = n.new('ShaderNodeEmission'); l.new(cd.outputs['View Distance'], em.inputs['Strength']); l.new(em.outputs[0], n['Material Output'].inputs[0])
         vl = scene.view_layers[0]; vl.material_override = m; cy.samples = 4; cy.use_denoising = False; cy.max_bounces = 0
         cy.sample_clamp_direct = 0; dof = scene.camera.data.dof.use_dof; scene.camera.data.dof.use_dof = False
-        lights = [o for o in scene.objects if o.type == 'LIGHT']
+        lights = [o for o in scene.objects if o.type == 'LIGHT' or o.get('ghost')]   # mark see-through things like flames with o['ghost'] = 1
         for o in lights: o.hide_render = True
         exr2 = os.path.join(tmp, 'd.exr'); r.filepath = exr2; bpy.ops.render.render(write_still=True)
         for o in lights: o.hide_render = False
