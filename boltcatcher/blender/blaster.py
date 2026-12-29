@@ -46,7 +46,7 @@ class N:
     def radius(s):
         x = s.xyz(s.co); return s.math('SQRT', s.math('ADD', s.math('MULTIPLY', x[1], x[1]), s.math('POWER', s.math('ABSOLUTE', s.math('SUBTRACT', x[2], Z)), 2))), x[0]
 
-def worn(name, paint, bare=(.36, .345, .32), chips=.5, rough=(.38, .74), frost=1., metallic=0., grime=1., scale=1., primer=1.):
+def worn(name, paint, bare=(.27, .262, .25), chips=.5, rough=(.38, .74), frost=1., metallic=0., grime=1., scale=1., primer=1.):
     """Painted or raw metal: irregular chip clusters, directional scratches, grime in seams, rime on upward faces away from the hot barrel."""
     m = N(name); b = m.b
     big, mid, fine = m.noise(2.3 * scale, 4), m.noise(9 * scale, 8, rough=.7), m.noise(60, 4)
@@ -54,13 +54,13 @@ def worn(name, paint, bare=(.36, .345, .32), chips=.5, rough=(.38, .74), frost=1
     chip = m.math('MULTIPLY', m.edges(), m.ramp(mid, .44, .52)); chip = m.math('MULTIPLY', chip, m.math('ADD', m.math('MULTIPLY', where, .9), .12))
     flake = m.math('MULTIPLY', m.ramp(mid, .665 - .06 * chips, .68 - .06 * chips), where)
     scr = m.math('MULTIPLY', m.ramp(m.noise(6, 3, (.5, 9, 14)), .70, .73), m.ramp(big, .42, .55))
-    spots = m.noise(4.2 * scale, 5, rough=.62); lo = .655 - .05 * chips
+    spots = m.noise(8.5 * scale, 3, (1, 1, 1.5), .5); lo = .690 - .05 * chips
     flake = m.math('MAXIMUM', flake, m.math('MULTIPLY', m.ramp(spots, lo, lo + .008), m.ramp(big, .40, .46)))
-    ring = m.math('MULTIPLY', m.ramp(spots, lo - .022, lo - .014), m.ramp(big, .40, .46))
+    ring = m.math('MULTIPLY', m.ramp(spots, lo - .012, lo - .007), m.ramp(big, .40, .46))
     bareamt = m.math('ADD', m.math('ADD', chip, m.math('MULTIPLY', flake, chips)), m.math('MULTIPLY', scr, .35), True)
     tone = m.mix(m.noise(5 * scale), tuple(c * .72 for c in paint), tuple(min(c * 1.35, 1) for c in paint))
     dirt = m.math('MULTIPLY', m.recess(), .85 * grime)
-    col = m.mix(dirt, m.mix(bareamt, m.mix(m.math('MULTIPLY', ring, primer), tone, (.13, .062, .035)), bare), (.020, .015, .011))
+    col = m.mix(dirt, m.mix(bareamt, m.mix(m.math('MULTIPLY', ring, primer), tone, (.075, .040, .026)), bare), (.020, .015, .011))
     streak = m.math('MULTIPLY', m.math('MULTIPLY', m.ramp(m.noise(8, 4, (1, 1, .07)), .56, .70), m.ramp(big, .40, .60)), .6 * grime)
     px = m.xyz(m.co)[0]; soot = m.math('MULTIPLY', m.math('MULTIPLY', m.ramp(px, 1.0, 1.7), m.ramp(px, 3.6, 3.0)), m.ramp(mid, .25, .65, .4, .85))
     col = m.mix(m.math('MAXIMUM', streak, m.math('MULTIPLY', soot, .7 * grime), True), col, (.009, .008, .007))
@@ -80,7 +80,7 @@ def worn(name, paint, bare=(.36, .345, .32), chips=.5, rough=(.38, .74), frost=1
 def fin_material(HEAT):
     """Glows at the root and dies out toward the rim, hottest near the muzzle. Cold steel keeps its straw and blue heat stain."""
     m = N('FinSteel'); r, x = m.radius(); mid = m.noise(11, 8, rough=.7)
-    along = m.ramp(x, FIN0 - .3, FIN1 + .1, .45, 1.)
+    along = m.ramp(x, FIN0 - .3, FIN1 + .1, .72, 1.)
     reach = m.math('MULTIPLY', along, HEAT)
     t = m.math('ADD', m.ramp(r, .085, .225), m.math('MULTIPLY', m.math('SUBTRACT', mid, .5), .75))
     g = m.math('SUBTRACT', m.math('MULTIPLY', reach, .98), t, True)
@@ -88,7 +88,7 @@ def fin_material(HEAT):
     m.put(m.b.inputs['Base Color'], m.mix(m.math('MULTIPLY', m.edges(.02), m.ramp(mid, .45, .55)), base, (.40, .38, .35)))
     m.b.inputs['Metallic'].default_value = 1; m.put(m.b.inputs['Roughness'], m.ramp(mid, .3, .7, .34, .62))
     m.put(m.b.inputs['Emission Color'], m.mix(m.ramp(g, .05, .85), (1, .035, .0), (1, .34, .012)))
-    m.put(m.b.inputs['Emission Strength'], m.math('MULTIPLY', m.math('POWER', g, 1.3), 2.5)); m.bump(mid, .25, .01); return m.m
+    m.put(m.b.inputs['Emission Strength'], m.math('MULTIPLY', m.math('POWER', g, 1.25), 1.75)); m.bump(mid, .25, .01); return m.m
 
 def core_material(HEAT):
     m = N('BarrelCore'); _, x = m.radius(); scale = m.noise(8, 9, (.8, 2, 2), .72)
@@ -144,7 +144,7 @@ def build(HEAT=0, fire=0, seed=4, **place):
     PAINT = worn('BlackPaint', (.019, .0215, .026), chips=.75)
     FRAME = worn('OiledSteel', (.060, .056, .050), chips=.35, rough=(.28, .50), metallic=.92, primer=0)
     PARK = worn('Parkerized', (.050, .058, .040), chips=.5, rough=(.55, .8), primer=0)
-    SNOW = N('PackedSnow'); SNOW.b.inputs['Base Color'].default_value = (.86, .91, .97, 1); SNOW.b.inputs['Roughness'].default_value = .85; SNOW.b.inputs['Subsurface Weight'].default_value = .6; SNOW.b.inputs['Subsurface Radius'].default_value = (.03, .04, .05); SNOW.bump(SNOW.noise(55, 8, rough=.8), .6, .012); SNOW = SNOW.m
+    SNOW = N('PackedSnow'); SNOW.b.inputs['Base Color'].default_value = (.70, .76, .83, 1); SNOW.b.inputs['Roughness'].default_value = .85; SNOW.b.inputs['Subsurface Weight'].default_value = .6; SNOW.b.inputs['Subsurface Radius'].default_value = (.03, .04, .05); SNOW.bump(SNOW.noise(70, 10, rough=.85), 1.0, .02); at = SNOW.n.new('ShaderNodeAttribute'); at.attribute_name = 'thick'; SNOW.put(SNOW.b.inputs['Alpha'], SNOW.ramp(SNOW.math('ADD', at.outputs['Fac'], SNOW.math('MULTIPLY', SNOW.math('SUBTRACT', SNOW.noise(24, 9, rough=.8), .5), 1.5)), .22, .62)); SNOW = SNOW.m
     STEEL = worn('RawSteel', (.20, .195, .185), chips=.3, metallic=.95, rough=(.32, .6))
     BRASS = worn('TarnishedBrass', (.17, .105, .040), bare=(.42, .28, .12), chips=.25, metallic=.9, rough=(.42, .64))
     OCHRE = worn('OchreStripe', (.42, .19, .035), bare=(.05, .05, .052), chips=1., frost=.3)
@@ -220,7 +220,7 @@ def build(HEAT=0, fire=0, seed=4, **place):
     prism('SightHood', [(.40, [(sy - .108, .93), (sy - .108, 1.035), (sy + .108, 1.035), (sy + .108, .93), (sy + .096, .93), (sy + .096, 1.022), (sy - .096, 1.022), (sy - .096, .93)]), (.58, [(sy - .108, 1.0), (sy - .108, 1.045), (sy + .108, 1.045), (sy + .108, 1.0), (sy + .096, 1.0), (sy + .096, 1.032), (sy - .096, 1.032), (sy - .096, 1.0)])], PAINT, .003)
     for xx in (.34, -.36): plate('SightLens', [(xx, .84), (xx + .012, .84), (xx + .035, .97), (xx + .023, .97)], sy - .07, sy + .07, LENS, 0)
     tube('RangeKnob', (.02, sy + .09, .90), (.02, sy + .165, .90), .052, STEEL, 14, bevel=.008); tube('KnobCap', (.02, sy + .16, .90), (.02, sy + .175, .90), .034, PAINT, 20, bevel=.005)
-    wire('SightCable', [(-.20, sy - .085, .85), (-.24, sy - .16, .84), (-.30, sy - .20, .74), (-.34, sy - .215, .60)], .011, BLACK)
+    wire('SightCable', [(-.20, sy - .085, .85), (-.25, sy - .13, .82), (-.32, sy - .16, .70), (-.36, sy - .155, .60), (-.37, sy - .10, .52)], .011, BLACK); tube('CableGland', (-.37, sy - .125, .515), (-.37, sy - .07, .515), .026, STEEL, 6, bevel=.004); tube('CableClip', (-.31, sy - .158, .715), (-.325, sy - .160, .675), .017, STEEL, 12, bevel=.003)
     for x in (-.36, .28): screw(x, sy + .068, .745, .018, STEEL, BLACK)
     RET = glow('Reticle', (.25, 1, .62), 3.0); GLZ = metal('CoatedGlass', (.10, .16, .30), .10, wearamt=0, metallic=.85)
     plate('RearGlass', [(-.405, .853), (-.395, .853), (-.395, .923), (-.405, .923)], sy - .043, sy + .043, GLZ, 0); q = Vector((-.409, sy, .888))
@@ -228,14 +228,14 @@ def build(HEAT=0, fire=0, seed=4, **place):
     tube('ReticleDot', q + Vector((0, 0, .008)), q + Vector((-.002, 0, .008)), .0028, RET, 12, bevel=0); kit.parent = gun
     # ---- packed snow with real thickness, gone near the hot barrel ----
     def snowbank(x0, x1, y, z, w, h, sd):
-        rs = []; m = max(8, int((x1 - x0) * 40))
+        rs = []; th = []; m = max(16, int((x1 - x0) * 90))
         for k in range(m + 1):
             t = k / m; e = max(.02, math.sin(math.pi * t)) ** .35; x = x0 + (x1 - x0) * t; ring = []
-            for j in range(18):
-                a = 2 * math.pi * j / 18; q = 1 + .75 * mnoise.noise(Vector((x * 11, math.cos(a) * 1.1 + sd, math.sin(a) * 1.1))) + .35 * mnoise.noise(Vector((x * 33, math.cos(a) * 3, sd))); ring.append((x, y + w * e * q * math.cos(a), z + h * e * q * max(math.sin(a), -.3)))
+            for j in range(28):
+                a = 2 * math.pi * j / 28; th.append(max(math.sin(a), 0) * e * min(1, 5 * t, 5 * (1 - t))); q = 1 + .75 * mnoise.noise(Vector((x * 11, math.cos(a) * 1.1 + sd, math.sin(a) * 1.1))) + .35 * mnoise.noise(Vector((x * 33, math.cos(a) * 3, sd))) + .30 * mnoise.noise(Vector((x * 90, math.cos(a) * 8, sd))); ring.append((x, y + w * e * q * math.cos(a), z + h * e * q * max(math.sin(a), -.3)))
             rs.append(ring)
-        loft('Snow', rs, SNOW, 0)
-    for a in ((-.96, -.50, .074, .704, .022, .024, 1), (-.92, -.62, -.075, .702, .020, .020, 2), (-.52, -.455, -.02, .745, .055, .032, 3), (-.38, .02, .035, .706, .020, .030, 4), (.10, .40, -.135, .700, .016, .022, 9), (.21, .28, .30, .495, .035, .014, 5), (.70, .78, .30, .495, .035, .014, 6), (.36, .60, .295, .488, .030, .012, 10), (-1.0, -.45, .150, .243, .022, .012, 7), (-.30, .25, .150, .243, .018, .011, 8), (-.95, -.30, -.150, .243, .020, .012, 11), (.05, .40, -.235, .568, .018, .010, 12), (4.02, 4.30, .0, .650, .040, .016, 13), (-2.55, -2.05, 0, .150, .024, .018, 14)): snowbank(*a)
+        o = loft('Snow', rs, SNOW, 0); at = o.data.attributes.new('thick', 'FLOAT', 'POINT'); at.data.foreach_set('value', th)
+    for a in ((-.96, -.50, .074, .704, .022, .024, 1), (-.92, -.62, -.075, .702, .020, .020, 2), (-.38, .02, .035, .706, .020, .030, 4), (.10, .40, -.135, .700, .016, .022, 9), (.27, .71, .285, .484, .040, .013, 10), (-1.0, -.45, .150, .243, .022, .012, 7), (-.30, .25, .150, .243, .018, .011, 8), (-.95, -.30, -.150, .243, .020, .012, 11), (.05, .40, -.235, .568, .018, .010, 12), (4.02, 4.30, .0, .650, .040, .016, 13), (-2.55, -2.05, 0, .150, .024, .018, 14)): snowbank(*a)
     # Panel seam and stamped serial plate on the plain right side
     plate('PanelSeam', [(.72, .27), (.72, .56), (.728, .56), (.728, .27)], -.1835, -.150, BLACK, 0); plate('PanelSeam2', [(.728, .46), (1.36, .44), (1.36, .448), (.728, .468)], -.1800, -.140, BLACK, 0)
     plate('SerialPlate', [(.84, .335), (.84, .405), (1.10, .40), (1.10, .335)], -.1785, -.150, STEEL, .003); text('KR4-0817 SKARN', (.86, -.1790, .358), .029, BLACK, -1)
@@ -288,7 +288,7 @@ def build(HEAT=0, fire=0, seed=4, **place):
     face = gx - .0315; ang = lambda v: math.radians(222 - 264 * v); D = lambda v: Vector((0, -math.cos(ang(v)), math.sin(ang(v)))) if False else Vector((0, -math.cos(ang(v)), math.sin(ang(v)))); P = lambda v, r: Vector((face, 0, O.z)) + D(v) * r
     for k in range(41): v = k / 40; wire('Tick', [P(v, .122 - (.030 if k % 8 == 0 else .018 if k % 4 == 0 else .010)), P(v, .122)], .0034 if k % 8 == 0 else .0015, INK, False)
     wire('RedArc', [P(.78 + .22 * k / 16, .122) for k in range(17)], .0095, RED, False); wire('RedArcGlow', [P(.78 + .22 * k / 16, .122) + Vector((-.006, 0, 0)) for k in range(17)], .0060, HOTZ, False)
-    for v, glyph in ((0, ((0, 0, 0, 1), (0, 1, 1, .5))), (.4, ((0, 0, 0, 1), (0, .5, 1, .5), (1, .5, 1, 0), (.5, .5, .5, 1))), (.8, ((0, 0, 1, 1), (0, 1, 1, 0), (0, .5, 1, .5)))):   # our own number marks
+    for v, glyph in ((0, ((0, 0, 0, 1), (0, 1, 1, .5))), (.4, ((0, .5, .5, 1), (.5, 1, 1, .5), (.5, 1, .5, 0), (.15, 0, .85, 0))), (.8, ((0, 0, 1, 1), (0, 1, 1, 0), (0, .5, 1, .5)))):   # our own number marks
         c = P(v, .078)
         for ax, az, bx2, bz2 in glyph: wire('Glyph', [c + Vector((0, -(ax - .5) * .020, (az - .5) * .024)), c + Vector((0, -(bx2 - .5) * .020, (bz2 - .5) * .024))], .0027, INK, False)
     v = min(1, .04 + .93 * HEAT); lift = Vector((-.012, 0, 0)); a0, a1 = P(v, -.034) + lift, P(v, .070) + lift
@@ -327,8 +327,8 @@ SKY = (.014, .018, .024)
 def studio(heat, neutral=False, floor=-.95):
     """Cold overcast light from a big soft sky, a crisp rim behind, no visible horizon (haze hides it)."""
     c = (.8, 0, .35); s = 90
-    area((1.5, -5.5, 8), c, 13, 1150 if not neutral else 2600, (.80, .89, 1), 6); area((1, 7, 4.5), c, 11, 1050, (.62, .78, 1), 1.0); area((-7, -4, 1.2), c, 4, 170, (1, .68, .40) if not neutral else (1, 1, 1), 1.4)
-    area((1, -10, -.2), c, 12, 170 if not neutral else 700, (.86, .93, 1), 2); area((1, 8, 7), c, 12, 260, (.8, .9, 1), 6); world(SKY if not neutral else (.16, .16, .16))
+    area((1.5, -5.5, 8), c, 13, 2000 if not neutral else 2600, (.80, .89, 1), 6); area((1, 7, 4.5), c, 11, 1700, (.62, .78, 1), 1.0); area((-7, -4, 1.2), c, 4, 170, (1, .68, .40) if not neutral else (1, 1, 1), 1.4)
+    area((1, -10, -.2), c, 12, 300 if not neutral else 700, (.86, .93, 1), 2); area((1, 8, 7), c, 12, 260, (.8, .9, 1), 6); world(SKY if not neutral else (.16, .16, .16))
     me = bpy.data.meshes.new('Floor'); me.from_pydata([(-s, -s, floor), (s, -s, floor), (s, s, floor), (-s, s, floor)], [], [(0, 1, 2, 3)]); o = bpy.data.objects.new('Floor', me); kit.scene.collection.objects.link(o)
     me.materials.append(metal('FloorM', (.022, .023, .025), .6, wearamt=0, scale=.8, metallic=0))
 
@@ -342,6 +342,8 @@ def scene(view, heat=0, fire=0):
     build(heat, fire, rot=(0, 0, 4 if view == 'fps' else 0)); studio(heat, view == 'neutral')
     for o in kit.scene.objects:
         if o.type == 'LIGHT': o.visible_camera = False
+    if heat > .3:
+        for p, e in (((2.5, .42, .80), 5), ((1.45, .16, .84), 2.2), ((1.3, .40, .55), 1.6)): point(p, e * heat ** 2, (1, .30, .05), .12)
     if fire: point((4.95, -.12, .62), 170 * fire, (1, .40, .10), .12); point((4.2, 0, .95), 30 * fire, (1, .45, .14), .08)
     kit.scene.cycles.transparent_max_bounces = 64   # layered flames go black without this
     loc, tgt, lens, f = VIEWS[view]; camera(loc, tgt, lens, f)
