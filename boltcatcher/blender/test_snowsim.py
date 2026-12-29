@@ -7,11 +7,12 @@ def at(s, f, x, y): return float(s.sample(f, x, y))
 
 def test_step_presses_and_raises_a_rim():
     s = SnowField((20, 20), .1); m = s.total(); s.step((10, 10), (1, 0)); D = s.depth
-    assert at(s, D, 10.8, 10) < 4.5 - 1.2 and at(s, s.pack, 10.8, 10) > .3
+    deep = 4.5 - at(s, D, 10.8, 10); assert 1.2 < deep < 2.0 and at(s, s.pack, 10.8, 10) > .1, deep    # 12-20 cm, floor pressed firm
     assert D.max() > 4.5 + .1                                    # rim stands above the old surface
     ring = [D[int((10 + 1.0 * np.sin(a)) * 10), int((10 + 1.0 * np.cos(a)) * 10)] for a in np.linspace(-.7, .7, 15)]
     assert np.std(ring) > .02                                     # and it is uneven
     assert at(s, D, 12.0, 10.1) < 4.5                              # toe drag ahead of the boot
+    up = np.maximum(D - 4.5, 0); assert up[(s.X > 11.7)].sum() > 1.5 * up[(s.X < 8.6)].sum()    # most spoil lies ahead of the toe
     near(s.total(), m, 1e-4); assert s.volume() < 20 * 20 * 4.5    # same snow, squeezed smaller
 
 def test_heavier_sinks_deeper_and_trail_packs():
@@ -25,6 +26,10 @@ def test_shot_digs_throws_and_melts():
     fwd, back = (s.X > 20 + 1.6 * R), (s.X < 20 - 1.6 * R); assert (s.depth - v)[fwd].sum() > (s.depth - v)[back].sum()
     near(s.total() + s.lost, m, 1e-4); assert 0 < s.lost < .35 * (r['thrown'] + r['melted'])
     big = SnowField((60, 60), .2); assert big.shoot((30, 30, 0), (0, 0, -1), 8)['radius'] > 1.9 * R
+
+def test_crater_is_steep_glazed_and_hot_only_at_the_bottom():
+    s = SnowField((20, 20), .1); R = s.shoot((10, 10, 0), (0, 0, -1))['radius']; s.update(.1); r = np.hypot(s.X - 10, s.Y - 10); wall = np.abs(np.diff(s.depth, axis=0)).max() / .1
+    assert wall > 2 and s.ice[r < .7 * R].mean() > .6; hot = (s.heat > .3).sum() / (s.depth < 3).sum(); assert .02 < hot < .30, hot
 
 def test_hole_glows_cools_and_refreezes():
     s = SnowField((20, 20), .1); s.shoot((10, 10, 0), (0, 0, -1)); g = [s.heat.max()]; wet = s.wet.sum()

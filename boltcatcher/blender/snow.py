@@ -5,33 +5,56 @@ import numpy as np
 import bpy
 from mathutils import Vector
 import kit, snowkit as sk, snowbase as sb
-from snowsim import SnowField, walk, noise, smooth
+from snowsim import SnowField, walk, noise, smooth, plates
 from snowkit import fbm, ridged
 
-DEPTH = 4.5; WIND = np.array([.50, -.866]); STATION = 430.0; patches = []; QUALITY = 1.0
+DEPTH = 4.5; WIND = np.array([.50, -.866]); STATION = 430.0; patches = []; QUALITY = 1.0; drifts = []
+WRECK = (1060., 910.); TAIL = np.array([math.cos(math.radians(168)), math.sin(math.radians(168))])        # where it lies, and the way it came from
+
+def saw(p, sharp=.80):
+    """A wind ridge in section: long soft climb, short sharp drop."""
+    f = p % 1; return np.where(f < sharp, smooth(0, 1.15, f / sharp) / smooth(0, 1.15, 1.), smooth(1, sharp, f))
 
 # ---------- the lie of the land ----------
 def terrain(x, y):
     x, y = np.asarray(x, np.float32), np.asarray(y, np.float32); r = np.hypot(x, y); a = x * WIND[0] + y * WIND[1]; b = -x * WIND[1] + y * WIND[0]
     path = np.exp(-(y / 60) ** 2) * smooth(-300, 0, x) * smooth(STATION + 60, STATION, x); near = 1 - .8 * path
     z = fbm(x / 330, y / 330, 4, 3) * 21 * near * smooth(0, 500, r + 90) + fbm(x / 1700, y / 1700, 3, 8) * 80 * smooth(700, 2600, r) + fbm(x / 70, y / 70, 3, 12) * 4.2 * near
-    # Sastrugi: hard ridges the wind has carved, long along the wind, undercut on one side
-    w = fbm(x / 40, y / 40, 3, 21) * 9; k = noise(a / 46 + 3, (b + w) / 10.5, 5) + .45 * noise(a / 20, (b + w * .7) / 4.6, 6); f = np.abs((k * 2.1) % 1 - .32); f = np.where((k * 2.1) % 1 < .32, f / .32, f / .68)
-    z = z + (1 - f) ** 1.6 * 1.05 * (.35 + .65 * smooth(.35, .65, noise(x / 90, y / 90, 31))) * (1 - .55 * path)
-    # Fine ripples across the wind
-    rp = a + fbm(x / 7, y / 7, 3, 41) * 2.6; z = z + (np.abs((rp / 1.55) % 1 - .35) * -.07 + .025) * smooth(.40, .62, noise(x / 26, y / 26, 44)) * smooth(260, 60, r)
+    # Sastrugi: ridges carved by the wind, 3-15 cm. Every ridge has its own height, fades in and out along its length, and joins its neighbours.
+    for lam, amp, sd in ((15., 1.25, 5), (7.5, .70, 6), (3.6, .26, 7)):
+        if lam < 5: amp = amp * smooth(200, 60, r)
+        ph = (b + fbm(x / (lam * 3.2), y / (lam * 3.2), 3, sd * 9) * lam * 1.9) / lam + noise(a / (lam * 2.4), b / (lam * 1.6), sd + 60) * 1.9; one = noise(np.floor(ph) * 7.31 + .5, a / (lam * 2.1), sd + 70)
+        z = z + saw(ph) * amp * smooth(.44, .80, one) * smooth(.36, .62, noise(x / (lam * 5) + sd, y / (lam * 5), sd + 80)) * (1 - .55 * path)
     wall = cliff_x(y) - x; z = z + 15 * np.exp(-np.abs(wall - 4) / 24) * smooth(24, 72, np.abs(y - 4)) * smooth(330, 200, y) * (.6 + .8 * noise(y / 26, x / 40, 50))
+    z = z + 11 * np.exp(-np.abs(wall - 14) / 30) * smooth(60, 110, np.abs(y)) * smooth(400, 250, y) * (.3 + noise(y / 40, x / 60, 53))        # snow slumped off the glacier
+    # The way in: trodden down to a shallow trench
+    yc = 2 + 4 * np.sin(x / 47); q = np.abs(y - yc); on = smooth(215, 290, x) * smooth(STATION + 4, STATION - 12, x); z = z + on * (-2.3 * smooth(17, 7, q + noise(x / 9, y / 9, 55) * 7) + 1.1 * np.exp(-((q - 19) / 5) ** 2) * noise(x / 6, y / 6, 56))
+    # Anything standing in the wind scoops a hollow in front and grows a tail of snow behind
+    for ox, oy, rad, h in drifts:
+        i = np.hypot(x - ox, y - oy) < rad * 11
+        if not i.any(): continue
+        dx, dy = x[i] - ox, y[i] - oy; u = (dx * WIND[0] + dy * WIND[1]) / rad; v = (-dx * WIND[1] + dy * WIND[0]) / rad; d = np.hypot(u, v)
+        z[i] += h * (np.exp(-(v / (.75 + .10 * np.maximum(u, 0))) ** 2) * smooth(-.6, 1.0, u) * np.exp(-np.maximum(u - .8, 0) / 2.6) + .55 * np.exp(-((d - 2.5) / .6) ** 2) * smooth(.6, -.8, u) - .75 * np.exp(-((d - 1.45) / .42) ** 2) * smooth(1.0, -.5, u))
+    if drifts:      # the hauler ploughed a long scar, since softened by drifting; the wind has banked snow up its far side
+        dx, dy = x - WRECK[0], y - WRECK[1]; u = dx * TAIL[0] + dy * TAIL[1]; v = -dx * TAIL[1] + dy * TAIL[0]; v = v + 24 * fbm(u / 190, u * 0, 3, 57); lon = smooth(330, 520, u) * smooth(2100, 700, u)
+        z = z + lon * (-26 * np.exp(-(v / 62) ** 2) + 21 * np.exp(-((np.abs(v) - 108) / 34) ** 2) * (.45 + 1.1 * noise(u / 60, v / 50, 58)))
+        side = np.where(v < 0, 1.0, .42); z = z + 58 * side * np.exp(-((np.abs(v) - 88) / 46) ** 2) * smooth(560, 380, u) * smooth(-620, -200, u) * (.55 + .8 * noise(u / 120, v / 90, 59))
     return z.astype(np.float32)
+
+def trodden(x, y):
+    """How dirty the snow is: boots, soot and oil carried out of the station."""
+    yc = 2 + 4 * np.sin(x / 47); q = np.abs(y - yc) + noise(x / 7, y / 7, 55) * 9; return smooth(225, 330, x) * smooth(20, 5, q) * (.35 + .9 * noise(x / 3.2, y / 3.2, 54)) * smooth(STATION + 30, STATION, x) * .75
 
 def cliff_x(y): y = np.asarray(y, float); return STATION + 3 + fbm(y / 260, y * 0 + 4, 3, 60) * 46 * smooth(60, 220, np.abs(y)) + (np.maximum(y - 130, 0) / 100) ** 2 * 85 + (np.maximum(-y - 250, 0) / 300) ** 2 * -60
 
 def surface(x, y):
     """Terrain plus whatever the simulation did to it."""
-    z = terrain(x, y); A = {k: np.zeros_like(z) for k in ('pack', 'ice', 'heat', 'rough')}
+    z = terrain(x, y); A = {k: np.zeros_like(z) for k in ('pack', 'ice', 'heat', 'rough', 'wet')}
     for s in patches:
         lo = s.origin; hi = lo + np.array(s.depth.shape) * s.cell; e = np.minimum(np.minimum(x - lo[0], hi[0] - x), np.minimum(y - lo[1], hi[1] - y)); i = e > 0
         if not i.any(): continue
-        f = smooth(0, 1.2, e[i]); z[i] += (s.sample(s.depth, x[i], y[i]) - DEPTH) * f
+        f = smooth(s.cell, s.cell + 1.6, e[i])      # reads are only valid a cell inside the edge
+        z[i] += (s.sample(s.depth, x[i], y[i]) - DEPTH) * f
         for k in A: A[k][i] = np.maximum(A[k][i], s.sample(getattr(s, k), x[i], y[i]) * f)
     return z, A
 def height(x, y): return float(surface(np.array([x], np.float32), np.array([y], np.float32))[0][0])
@@ -44,8 +67,12 @@ def ground(cam, look, half, near, mat, fine, far=9000):
     Z, at = surface(X, Y); lim = 70 * fine / .0035
     m = r < lim
     if m.any():      # crumbs and clods too small for the simulation grid
-        x, y = X[m], Y[m]; rg = at['rough'][m] * (1 - at['ice'][m]); fade = smooth(lim, lim * .4, R[m]); g = np.abs(noise(x * 5.5, y * 5.5, 70) - .5) * .5 + (noise(x * 13, y * 13, 71) - .5) * .20 + (noise(x * 29, y * 29, 72) - .5) * .08
-        Z[m] += (g * rg * .34 + (noise(x * 8, y * 8, 73) - .5) * .016 + (noise(x * 21, y * 21, 74) - .5) * .012) * fade
+        x, y = X[m], Y[m]; at.update({k: np.zeros_like(Z) for k in ('crust', 'grain')}); rg = at['rough'][m] * (1 - at['ice'][m]); fade = smooth(lim, lim * .4, R[m]); g = np.abs(noise(x * 5.5, y * 5.5, 70) - .5) * .5 + (noise(x * 13, y * 13, 71) - .5) * .20 + (noise(x * 29, y * 29, 72) - .5) * .08
+        # Three kinds of untouched surface: smooth powder, wind crust that breaks off in low steps, and grainy blown patches
+        calm = (1 - np.clip(rg * 1.6, 0, 1)) * (1 - np.clip(at['pack'][m] * 2, 0, 1)) * (1 - at['ice'][m]); wx, wy = x + (noise(x * .9, y * .9, 75) - .5) * 1.6, y + (noise(x * .9, y * .9, 76) - .5) * 1.6; cell, edge = plates(wx * .55, wy * .30, 77)
+        field = fbm(x / 7.5, y / 5, 3, 78) * .5 + .5 + (cell - .5) * .07 + (noise(x * 1.7, y * 1.7, 80) - .5) * .10; crust = smooth(.555, .575, field); crust2 = smooth(.635, .650, field); step = (crust * .038 + crust2 * .028) * (1 - .55 * smooth(.03, .005, edge) * crust * smooth(.5, .6, noise(x / 2.1, y / 2.1, 81))); grain = smooth(.50, .64, noise(x / 4.2, y / 3, 79)) * (1 - crust)
+        Z[m] += (g * rg * .34 + (step + ((noise(x * 7, y * 7, 73) - .5) * .05 + (noise(x * 19, y * 19, 74) - .5) * .022) * (.12 + .9 * grain)) * calm) * fade; at['crust'][m] = crust * calm; at['grain'][m] = grain * calm
+    at['dirt'] = trodden(X, Y)
     print('ground', X.shape, flush=True); return sk.grid('Ground', X, Y, Z, mat, at)
 
 def cliff(mat):
@@ -84,11 +111,22 @@ def clods(s, n, mat, lo=.03, hi=.22, seed=1, inside=None):
     i = rng.choice(w.size, n, p=w / w.sum()); x = s.X.ravel()[i] + rng.uniform(-.5, .5, n) * s.cell; y = s.Y.ravel()[i] + rng.uniform(-.5, .5, n) * s.cell; S = lo * (hi / lo) ** (rng.random(n) ** 3.2); z, _ = surface(x.astype(np.float32), y.astype(np.float32))
     sk.scatter('Clods', np.stack([x, y, z + S * .30], -1), S, mat, 2, seed, .07, cleave=9)
 
-def flakes(cam, look, n, mat, near=4, far=130, half=.75, seed=2, size=.022, smear=.35, zlo=-15, zhi=30):
-    rng = np.random.default_rng(seed); r = near * (far / near) ** rng.random(n); a = look + rng.uniform(-half, half, n); el = rng.uniform(-.45, .42, n); P = np.stack([cam[0] + r * np.cos(a), cam[1] + r * np.sin(a), cam[2] + r * np.tan(el)], -1)
-    P = P[(P[:, 2] < cam[2] + zhi)]; n = len(P); gz, _ = surface(P[:, 0].astype(np.float32), P[:, 1].astype(np.float32)); ok = P[:, 2] > gz + .05; P = P[ok]; n = len(P)
-    S = size * rng.lognormal(0, .45, n) * (1 + np.linalg.norm(P - np.array(cam), axis=1) / 45); st = np.stack([np.full(n, WIND[0]), np.full(n, WIND[1]), rng.normal(-.12, .18, n)], -1) * (S / size * smear * rng.uniform(.2, 1.2, n))[:, None]
-    o = sk.scatter('Flakes', P, S, mat, 1, seed, .2, st); o.visible_shadow = False; return o
+def flakes(cam, look, half, groups, seed=2):
+    """Falling snow as soft spots that face the lens. groups = (count, nearest, farthest, size, opacity); all of it leans the same way."""
+    rng = np.random.default_rng(seed); Q, O = [], []; mat = sk.flake_mat(); wind = np.array([WIND[0], WIND[1], -.42])
+    for n, r0, r1, size, op in groups:
+        r = r0 * (r1 / r0) ** rng.random(n); a = look + rng.uniform(-half, half, n); e = rng.uniform(-.42, .42, n); d = np.stack([np.cos(a), np.sin(a), np.tan(e)], -1); P = np.array(cam) + d * r[:, None]; gz, _ = surface(P[:, 0].astype(np.float32), P[:, 1].astype(np.float32)); d /= np.linalg.norm(d, axis=1)[:, None]
+        w = wind[None] + rng.normal(0, .10, (n, 3)); w -= (w * d).sum(1)[:, None] * d; w /= np.linalg.norm(w, axis=1)[:, None]; v = np.cross(d, w); S = size * rng.lognormal(0, .42, n); L = S * rng.uniform(1.05, 1.7, n)
+        for i in np.nonzero(P[:, 2] - S > gz)[0]: p, s, u = P[i], w[i] * L[i] / 2, v[i] * S[i] / 2; Q.append([p - s - u, p + s - u, p + s + u, p - s + u]); O.append(rng.uniform(.6, 1.3) * op)
+    return sk.wisps('Flakes', Q, mat, {'o': np.clip(O, 0, .75)})
+
+def skim(cam, look, spec, mat, seed=6):
+    """Sheets of powder hissing along the ground, lying along the wind. spec = (distance, count, length, height)."""
+    rnd = random.Random(seed); Q = []; w = Vector((*WIND, 0))
+    for dist, n, L, h in spec:
+        for _ in range(n):
+            a = look + rnd.uniform(-.6, .6); d = dist * rnd.uniform(.6, 1.5); x, y = cam[0] + d * math.cos(a), cam[1] + d * math.sin(a); l = w * L * rnd.uniform(.6, 1.4); u = Vector((0, 0, h * rnd.uniform(.6, 1.4))); p = Vector((x, y, height(x, y) - h * .15)); q = p + l; q.z = height(q.x, q.y) - h * .15; Q.append([p, q, q + u, p + u])
+    return sk.wisps('Skim', Q, mat)
 
 def drift_sheets(cam, look, spec, mat, seed=3):
     """Snow running over the ground: thin soft sheets that face the camera. spec = (distance, count, width, height)."""
@@ -105,6 +143,12 @@ def plumes(pts, mat, L, H, seed=5):
     return sk.wisps('Plume%d' % seed, Q, mat)
 
 # ---------- everything around the station ----------
+def bank():
+    """Register what stands in the snow, so the terrain can drift against it."""
+    X = STATION; drifts.clear(); P = [(X - 58, -53, 9, 4.2), (X - 68, -72, 7, 3.4), (X - 76, 47, 10, 4.6), (X - 92, -49, 7, 3.6), (X - 30, 84, 8, 4), (X - 34, -58, 3.4, 2), (X - 46, -62, 4, 2.2), (X - 74, -40, 4, 2), (X - 70, 38, 3.4, 2), (X - 66, 33, 4, 2.2), (X - 112, 40, 4, 2), (X - 34, 62, 12, 5), (X - 5, 60, 14, 4)]
+    P += [(X - q, 25 * (-1) ** i + 3, 1.5, 1.7) for i, q in enumerate((60, 118, 178, 238, 300))] + [(X - 170, 62, 1.5, 1.6), (X - 96, -72, 1.5, 1.6), (X - 62, 104, 4, 2.5)] + [(X - 8, y, 4, 4) for y in (-66, -92, -118)]
+    drifts.extend(P + [(x, y, s * .95, s * .20) for x, y, s, _, _ in OUT if s < 60])
+
 def station(small=True):
     sb.mats(); sb.deepcut((STATION, 0, 0)); rnd = random.Random(11); X = STATION
     g = lambda x, y: height(x, y)
@@ -112,14 +156,19 @@ def station(small=True):
     sb.cable((X + 46, -72, 215), (X - 62, 104, 72), 26, .28, 13, 1); sb.cable((X - 62, 104, 66), (X - 14, 50, 26), 7, .22, 8, 2); sb.cable((X - 62, 104, 58), (X - 170, 62, 26 + g(X - 170, 62)), 8, .2, 14, 3); sb.cable((X - 8, -46, 47), (X - 96, -72, 27 + g(X - 96, -72)), 7, .2, 12, 4)
     for x, y in ((X - 170, 62), (X - 96, -72)): sb.pole(x, y, g(x, y), 28, False, (rnd.uniform(-6, 6), rnd.uniform(-6, 6)))
     for i, x in enumerate((X - 60, X - 118, X - 178, X - 238, X - 300)): y = 25 * (-1) ** i + 3; sb.pole(x, y, g(x, y), 25, True, (rnd.uniform(-7, 7), rnd.uniform(-7, 7)))
-    for dx, dy, s, r, t, m in ((-42, -40, (17, 11, 10), 14, (4, -7), 'TEAL'), (-50, -57, (13, 10, 9), -28, (-9, 6), 'OCHRE'), (-39, -41, (10, 8, 7), 40, (0, 0), 'GREY'), (-76, 47, (18, 12, 11), -20, (8, 10), 'TEAL'), (-92, -49, (12, 9, 8), 63, (-14, 3), 'GREY'), (-30, 84, (15, 11, 10), 8, (3, 3), 'OCHRE')):
-        x, y = X + dx, dy; sb.crate(x, y, g(x, y) - 2.6 + (9.8 if dx == -39 else 0), s, r, t, m)
-    for dx, dy, r, m, lift in ((-30, -36, (0, 0, 0), 'OCHRE', -1), (-27, -43, (3, 2, 40), 'TEAL', -1.4), (-36, -31, (88, 0, 30), 'OCHRE', 1.4), (-60, -36, (76, 10, -50), 'OCHRE', .4), (-70, 38, (0, 9, 0), 'GREY', -3), (-66, 33, (90, 0, 72), 'OCHRE', 1.0), (-112, 40, (70, 20, 10), 'TEAL', -.6), (-24, 36, (0, 0, 0), 'OCHRE', -1.5)):
+    for dx, dy, s, r, t, m in ((-58, -53, (17, 11, 10), 14, (4, -7), 'TEAL'), (-68, -72, (13, 10, 9), -28, (-9, 6), 'OCHRE'), (-57, -53, (10, 8, 7), 40, (0, 0), 'GREY'), (-76, 47, (18, 12, 11), -20, (8, 10), 'TEAL'), (-92, -49, (12, 9, 8), 63, (-14, 3), 'GREY'), (-30, 84, (15, 11, 10), 8, (3, 3), 'OCHRE')):
+        x, y = X + dx, dy; sb.crate(x, y, g(x, y) - 2.6 + (9.8 if dx == -57 else 0), s, r, t, m)
+    for dx, dy, r, m, lift in ((-34, -58, (0, 0, 0), 'OCHRE', -1), (-29, -65, (3, 2, 40), 'TEAL', -1.4), (-46, -62, (88, 0, 30), 'OCHRE', 1.4), (-74, -40, (76, 10, -50), 'OCHRE', .4), (-70, 38, (0, 9, 0), 'GREY', -3), (-66, 33, (90, 0, 72), 'OCHRE', 1.0), (-112, 40, (70, 20, 10), 'TEAL', -.6), (-24, 36, (0, 0, 0), 'OCHRE', -1.5)):
         x, y = X + dx, dy; sb.drum(x, y, g(x, y) + lift, r, m)
-    # Icicles along the lip
-    for i in range(90): a = rnd.uniform(.12, math.pi - .12); r = 31.2 + rnd.uniform(0, 7.5); y, z = r * math.cos(a), 23 + r * math.sin(a); L = rnd.uniform(1, 7) * rnd.random() + .8; kit.tube('Icicle', (X - 13.2 + rnd.uniform(0, 1), y, z), (X - 13.2, y, z - L), .32, ICE[0], 7, r1=.03, bevel=0)
+    # Icicles along the top beams of the portal
+    A = sb.grow(1.0)
+    for i in range(80): j = rnd.choice((1, 2, 2, 3)); u = rnd.random(); y = A[j][0] + (A[j + 1][0] - A[j][0]) * u; z = A[j][1] + (A[j + 1][1] - A[j][1]) * u; L = rnd.uniform(1, 7) * rnd.random() + .8; kit.tube('Icicle', (X - 10.6 + rnd.uniform(0, 1), y, z + .4), (X - 10.6, y, z - L), .32, ICE[0], 7, r1=.03, bevel=0)
+    # People, for size
+    for dx, y, rot, c, s, sd, lamp in ((-37, 15, 200, 'CLOTH', .25, 3, True), (-43, 9.5, 25, 'TEAL', .1, 5, False), (-88, -14, 14, 'CLOTH', .8, 8, True), (-22, -31, 100, 'GREY', .2, 9, False)): sb.person(X + dx, y, max(g(X + dx, y), -.6 if dx > -46 else -99), rot, c, s, sd, lamp)
+    # Ice fallen from the glacier, half drifted over
+    rng = np.random.default_rng(12); y = np.r_[rng.uniform(-420, -60, 130), rng.uniform(95, 360, 90)]; x = cliff_x(y) - 4 - rng.exponential(17, len(y)); S = np.clip(1.3 * rng.pareto(1.6, len(y)) + 1.0, 1, 15); z = terrain(x.astype(np.float32), y.astype(np.float32)); sk.scatter('IceFall', np.stack([x, y, z + S * .18], -1), S, ICE[1], 3, 5, .03, cleave=11, attrs={'cav': rng.uniform(.3, .8, len(y))})
     kit.point((X + 6, -34, 96), 9000, (1, .5, .2), 3)
-ICE = [None]
+ICE = [None, None]
 def ice_simple():
     m, g = sk.material('Icicle'); return sk.finish(m, g, g.node('BsdfPrincipled', {'Base Color': (.55, .74, .84), 'Roughness': .12, 'IOR': 1.31, 'Transmission Weight': .35}))
 
@@ -129,13 +178,13 @@ OUT = [(150, 330, 30, 1.7, 5), (105, 395, 44, 1.6, 6), (210, 300, 14, 1.3, 4), (
 RIDGE = lambda: [(STATION - 6 + random.uniform(0, 20), y, 130 + random.uniform(-14, 12)) for y in range(-420, 60, 34)]
 
 def scene(view, heat=0, fire=0):
-    random.seed(1); np.random.seed(1); patches.clear(); H = sk.HAZE; H.update(start=60, dist=11000, low=1500, height=60, amount=1.0); close = view in ('tracks', 'crater'); opts = dict(bloom=.7, exposure=.0 if close else .3)
+    random.seed(1); np.random.seed(1); patches.clear(); drifts.clear(); wz = height(*WRECK); bank(); H = sk.HAZE; H.update(start=60, dist=11000, low=1500, height=60, amount=1.0); close = view in ('tracks', 'crater'); opts = dict(bloom=.7, exposure={'tracks': .12, 'crater': .22, 'base': .20}.get(view, .02))
     # ---- run the simulation first: everything else sits on its result ----
     if view == 'tracks':
-        s = SnowField((46, 24), .05, DEPTH, (2, -11), 4); walk(s, [(3.5, -1.2), (14, .2), (26, 2.2), (47, 7.5)], seed=5); walk(s, [(30, -11), (33, -2), (47, 4)], seed=8, weight=.8); s.update(.2); patches.append(s)
-        t = SnowField((190, 80), .28, DEPTH, (47, -30), 5); walk(t, [(48, 7.7), (90, 20), (150, 22), (236, 6)], seed=9); t.update(.1); patches.append(t); cam = (-1.5, -3.4, 8.2); tgt = (12.5, .9, 1.2); lens = 28; look = math.atan2(3.6, 17)
+        s = SnowField((46, 24), .05, DEPTH, (2, -11), 4); walk(s, [(4.9, -1.5), (14, .2), (26, 2.2), (47, 7.5)], seed=5); walk(s, [(30, -11), (33, -2), (47, 4)], seed=8, weight=.8); s.update(.2); patches.append(s)
+        t = SnowField((190, 80), .28, DEPTH, (47, -30), 5); walk(t, [(48, 7.7), (90, 20), (150, 22), (236, 6)], seed=9); t.update(.1); patches.append(t); cam = (-2.4, -3.9, 8.6); tgt = (12.5, .7, 1.6); lens = 26; look = math.atan2(3.6, 17)
     elif view == 'crater':
-        s = SnowField((34, 34), .05, DEPTH, (-15, -17), 7); walk(s, [(-14, 9), (4, 8), (18, 13)], seed=4); s.update(3, (6, -3)); s.shoot((8, -7.5, 0), (1, .2, -.5), .5); s.update(9, (4, -2)); s.shoot((0, 0, 0), (.9, .25, -.6), 1.5); s.update(.35); patches.append(s); cam = (-7.6, -3.5, 7.0); tgt = (.45, .1, -.5); lens = 31; look = math.atan2(4.3, 10.8)
+        s = SnowField((34, 34), .05, DEPTH, (-15, -17), 7); walk(s, [(-14, 9), (4, 8), (18, 13)], seed=4); s.update(3, (6, -3)); s.shoot((8, -7.5, 0), (1, .2, -.5), .5); s.update(9, (4, -2)); s.shoot((0, 0, 0), (.9, .25, -.6), 1.5); s.update(.35); patches.append(s); cam = (-7.2, -3.4, 7.6); tgt = (.5, .1, -.55); lens = 29; look = math.atan2(4.3, 10.8)
     elif view == 'fps':
         s = SnowField((80, 60), .10, DEPTH, (2, -30), 7); walk(s, [(3, 4.2), (30, 5), (82, -1)], seed=2); walk(s, [(3, 10), (22, 14), (46, 11), (82, 3)], seed=6, weight=.85); s.update(4, (6, -9))
         for x, y, e, dt in ((62, -14, 2.0, 5), (47, 18, 1.4, 5), (33, -8.5, 1.3, 3), (21, -1.2, 1.0, 1.6), (39, 1.5, 1.8, .4)): s.shoot((x, y, 0), (1, -.05, -.32), e); s.update(dt)
@@ -149,32 +198,47 @@ def scene(view, heat=0, fire=0):
     if view != 'vista': tgt = (tgt[0], tgt[1], tgt[2] + (0 if view == 'base' else height(3.5, 3.5) if view == 'crater' else float(terrain(np.array([tgt[0]]), np.array([tgt[1]]))[0])))
     H['low'] = 3600 if view == 'vista' else 1500; H['start'] = {'tracks': 30, 'crater': 25, 'vista': 150}.get(view, 80)
     # ---- materials, light, air ----
-    pl = {'vista': (24, 19), 'fps': (-14, 15), 'base': (8, 24)}.get(view); sk.world(pl); sk.sun({'crater': 2.0, 'fps': 4.8}.get(view, 4.6), el={'vista': 11}.get(view, sk.SUN_EL))
-    snow = sk.snow_mat('Snow', view != 'vista', .28 if close else 0, .08, .12); rock = sk.rock_mat('Basalt', .32); peak = sk.rock_mat('Peaks', .0045, .60, .17, True); ICE[0] = ice_simple()
-    ground(cam, look, .85 if close else .80 if view != 'vista' else .72, {'tracks': 3.2, 'crater': 2, 'vista': 90, 'base': 14, 'fps': 7}[view], snow, .0030 if close else .0032)
-    q0 = QUALITY; globals()['QUALITY'] = q0 * (.5 if close else 1); mountains(peak); cliff(sk.glacier_mat()); globals()['QUALITY'] = q0; station(); boulders(rock, OUT)
-    sb.wreck((1060, 910, height(1060, 910) + 62), (6, 6, -12), 1.45)
+    pl = {'vista': (24, 19), 'fps': (-14, 15), 'base': (8, 24)}.get(view); sk.world(pl); sk.sun({'crater': 5.0, 'fps': 6.2}.get(view, 8.5), el={'vista': 11}.get(view, sk.SUN_EL))
+    snow = sk.snow_mat('Snow', view != 'vista', .6 if close else 0, .12, .14); rock = sk.rock_mat('Basalt', .32); peak = sk.rock_mat('Peaks', .0045, .60, .17, True); ICE[0] = ice_simple(); ICE[1] = sk.glacier_mat()
+    ground(cam, look, {'tracks': .85, 'crater': 1.25}[view] if close else .80 if view != 'vista' else .72, {'tracks': 3.2, 'crater': 1.6, 'vista': 90, 'base': 14, 'fps': 7}[view], snow, .0030 if close else .0032)
+    q0 = QUALITY; globals()['QUALITY'] = q0 * (.5 if close else 1); mountains(peak); cliff(ICE[1]); globals()['QUALITY'] = q0; station(); boulders(rock, OUT)
+    sb.wreck((*WRECK, wz + 26), (6, 1.5, -12), 1.45)
     dust = sk.wisp_mat('Dust', (.44, .45, .60), .55, (2.6, 1.0)); lit = sk.wisp_mat('DustLit', (.88, .66, .62), .60, (2.2, 1.3), 4); random.seed(4)
     plumes(RIDGE(), lit, 130, 34); steam = sk.wisp_mat('Steam', (.80, .62, .60), .75, (1.6, 1.4), 9); plumes([(STATION + 6, -34, 94), (STATION + 6, -34, 97), (STATION + 6, -42, 85)], steam, 90, 30, 8)
     if not close: drift_sheets(cam, look, {'vista': ((700, 9, 420, 26), (1500, 10, 900, 60), (3200, 8, 2400, 170)), 'base': ((60, 4, 60, 5), (130, 8, 120, 9)), 'fps': ((110, 5, 90, 5), (240, 9, 170, 12), (380, 6, 220, 16))}[view], dust)
     else: drift_sheets(cam, look, ((70, 5, 70, 5), (200, 8, 180, 14)), dust)
-    pw = sk.powder_mat(); flakes(cam, look, {'vista': 420, 'base': 1700, 'fps': 1800}.get(view, 1100), pw, **(dict(near=45, far=400, smear=.09, size=.03) if view == 'vista' else dict(near=8, smear=.05, size=.007)))
+    fl = {'vista': ((420, 60, 260, .42, .45), (700, 260, 900, 1.1, .40), (5, 22, 40, 2.2, .14)), 'fps': ((800, 28, 160, .10, .50), (150, 9, 28, .065, .45), (9, 3.2, 6, .30, .13)), 'base': ((800, 28, 170, .11, .50), (130, 9, 28, .075, .42), (7, 3.2, 6, .30, .13))}.get(view, ((260, 10, 60, .035, .50), (60, 5, 10, .030, .40), (5, 2.2, 3.4, .16, .12)))
+    flakes(cam, look, .75, fl); thin = sk.wisp_mat('Thin', (.60, .62, .74), .55, (3.4, .9), 12, 7); warm = sk.wisp_mat('ThinLit', (.98, .84, .76), .42, (4.2, .9), 15, 7)
+    sp = {'vista': ((520, 16, 260, 7), (1100, 14, 520, 16)), 'fps': ((45, 10, 34, 1.3), (110, 14, 80, 2.8), (240, 12, 150, 5)), 'base': ((60, 10, 40, 1.8), (120, 12, 80, 3.2)), 'tracks': ((48, 8, 30, 1.3), (90, 10, 60, 2.4))}.get(view, ((22, 6, 16, .7),)); skim(cam, look, sp, thin); skim(cam, look, sp, warm, 7)
     # ---- per view ----
-    loose = sk.snow_mat('Loose', True, .4 if close else 0, .07, .10)
+    loose = sk.snow_mat('Loose', True, .6 if close else 0, .10, .10)
     if view in ('tracks', 'fps'): clods(patches[0], 5200 if view == 'tracks' else 5000, loose, .025 if close else .04, .17 if close else .30)
     if view == 'crater':
-        clods(s, 5000, loose, .018, .19); rng = np.random.default_rng(3); z0 = height(3.5, 3.5); c = np.array([.35, .1, z0 - 1.0])
-        def burst(n, v0, sz, sm, mat, sub, jag, seed, up=(.35, 1.0)):
-            rg = np.random.default_rng(seed); th = rg.uniform(0, 6.283, n); lean = np.array([.55, .15]); v = v0 * rg.uniform(.25, 1, n) ** .8; e = rg.uniform(*up, n) * 1.35; d = np.stack([np.cos(th) * np.cos(e) + lean[0] * .5, np.sin(th) * np.cos(e) + lean[1] * .5, np.sin(e)], -1); P = c + d * v[:, None] + np.stack([np.cos(th), np.sin(th), th * 0], -1) * rg.uniform(.3, 2.0, n)[:, None]; P[:, 2] -= v * v * .055
-            S = sz * rg.lognormal(0, .6, n); ok = P[:, 2] > z0 + .1; return sk.scatter('Burst', P[ok], S[ok], mat, sub, seed, jag, d[ok] * (S[ok] * sm)[:, None], {'hot': np.exp(-np.linalg.norm(P[ok] - c, axis=1) / 1.6)}, cleave=9 if sub > 1 else 0)
-        hotp = sk.powder_mat('HotPowder', glow=(1, .28, .05), k=1.2); burst(260, 4.8, .06, .2, loose, 2, .07, 11); burst(13000, 3.9, .0042, 2.0, hotp, 1, .3, 12); burst(2200, 5.6, .0075, 2.5, hotp, 1, .3, 13); L = kit.point((.35, .12, z0 - 1.2), 130, (1, .27, .04), .35)
-        for i, (n, w, h, dn, col, wm) in enumerate(((7, 4.6, 5.2, .20, (.30, .32, .44), (1.5, .52, .16)), (6, 7.5, 6.5, .24, (.26, .30, .44), (.55, .30, .24)))):
-            m = sk.wisp_mat('Puff%d' % i, col, dn, (1.5, 1.6), 20 + i, 8, wm); Q = []; f = Vector((math.sin(look), -math.cos(look), 0)); b = Vector((math.cos(look), math.sin(look), 0))
-            for k in range(n): o = Vector((.3, .1, z0 - .9)) + b * rng.uniform(-.8, 1.4) + f * rng.uniform(-.7, .7); s_ = f * w * rng.uniform(.35, .6); u = Vector((WIND[0] * .35, WIND[1] * .35, 1)) * h * rng.uniform(.6, 1.1); Q.append([o - s_, o + s_, o + s_ * 1.3 + u, o - s_ * 1.3 + u])
-            sk.wisps('Puff%d' % i, Q, m)
+        clods(s, 5200, loose, .014, .12); z0 = height(3.5, 3.5); c = np.array([.35, .1, z0 - .7]); rg = np.random.default_rng(21); lean = np.array([.45, .12]); rays = np.sort(rg.uniform(0, 6.283, 17)); reach = rg.uniform(.55, 1.25, 17)
+        def throw(n, v0, spread, seed, el=(.30, 1.0)):       # everything leaves along the same few rays, which is what makes streaks
+            q = np.random.default_rng(seed); k = q.integers(0, 17, n); th = rays[k] + q.normal(0, spread, n); e = q.uniform(*el, n); v = v0 * reach[k] * q.uniform(.12, 1, n) ** .75; d = np.stack([np.cos(th) * np.cos(e) + lean[0] * .5, np.sin(th) * np.cos(e) + lean[1] * .5, np.sin(e)], -1)
+            P = c + d * v[:, None] + np.stack([np.cos(th), np.sin(th), th * 0], -1) * 1.5; P[:, 2] -= v * v * .06; return P, d
+        P, d = throw(15000, 5.2, .055, 12); ok = P[:, 2] > z0 + .05; S = .0040 * rg.lognormal(0, .55, ok.sum()); sk.scatter('Dustgrains', P[ok], S, sk.powder_mat('Grains', (.62, .65, .69)), 1, 3, .3, d[ok] * (S * 3)[:, None])
+        P, d = throw(34, 4.0, .10, 14, (.45, 1.1)); ok = P[:, 2] > z0 + .4; sk.scatter('Slabs', P[ok], rg.uniform(.10, .34, ok.sum()), loose, 3, 5, .03, cleave=7, squash=.34)
+        th = rg.uniform(0, 6.283, 46); q = rg.uniform(3.2, 7.5, 46); X, Y = (q * np.cos(th) + .4).astype(np.float32), (q * np.sin(th) + .1).astype(np.float32); S = rg.uniform(.10, .38, 46); sk.scatter('Fallen', np.stack([X, Y, surface(X, Y)[0] + S * .16], -1), S, loose, 3, 6, .03, cleave=7, squash=.32)
+        st = [sk.streak_mat('Streak%d' % i, col, dn, (5, 1.3), i) for i, (col, dn) in enumerate((((.60, .64, .75), .62), ((.98, .86, .78), .55)))]; view_d = Vector((math.cos(look), math.sin(look), -.55)).normalized()
+        for m, mat in enumerate(st):
+            Q = []
+            for k in range(17):
+                if k % 2 != m and k % 5: continue
+                e = rg.uniform(.35, .95); d = Vector((math.cos(rays[k]) * math.cos(e) + lean[0] * .5, math.sin(rays[k]) * math.cos(e) + lean[1] * .5, math.sin(e))).normalized(); a = Vector((math.cos(rays[k]) * 1.7 + .35, math.sin(rays[k]) * 1.7 + .1, z0 - .1)); L = 4.6 * reach[k]; w = d.cross(view_d).normalized(); Q.append([a - w * .22, a + w * .22, a + d * L + w * 1.05, a + d * L - w * 1.05])
+            sk.wisps('Streaks%d' % m, Q, mat)
+        # Meltwater that ran, hung and froze on the wall
+        for i in range(34):
+            a = rg.uniform(0, 6.283); R = np.arange(.5, 4.2, .05); X, Y = (.4 + R * math.cos(a)).astype(np.float32), (.1 + R * math.sin(a)).astype(np.float32); Z = surface(X, Y)[0]; j = int(np.argmax(Z > z0 - .45)); L = rg.uniform(.15, .95) * rg.random() + .12
+            if 6 < j: p = Vector((X[j] - .05 * math.cos(a), Y[j] - .05 * math.sin(a), Z[j] + .02)); kit.tube('Drip', p, p + Vector((-.10 * math.cos(a), -.10 * math.sin(a), -L)), rg.uniform(.03, .065), ICE[0], 9, r1=.008, bevel=0)
+        kit.point((.4, .1, z0 - 1.9), 16, (1, .30, .06), .25)
+        steam2 = sk.wisp_mat('BowlSteam', (.60, .63, .72), .30, (1.3, 1.7), 20, 8, (.92, .60, .42)); Q = []; f = Vector((math.sin(look), -math.cos(look), 0)); b = Vector((math.cos(look), math.sin(look), 0))
+        for k in range(7): o = Vector((.4, .1, z0 - 1.6)) + b * rg.uniform(-.5, 1.2) + f * rg.uniform(-.5, .5); s_ = f * rg.uniform(.7, 1.3); u = Vector((WIND[0] * .45, WIND[1] * .45, 1)) * rg.uniform(2.6, 5.4); Q.append([o - s_, o + s_, o + s_ * 1.5 + u, o - s_ * 1.5 + u])
+        sk.wisps('BowlSteam', Q, steam2)
     if view == 'fps':
         import blaster; blaster.build(heat or .55, fire, loc=(cam[0] + 3.9, -1.10, cam[2] - 1.50), rot=(1, 1.5, 5.0)); kit.parent = None
-        for x, y in ((39, 1.5), (21, -1.2)): kit.point((x, y, height(x, y) + .9), 60 if x > 30 else 14, (1, .25, .04), .4)
+        for x, y in ((39, 1.5), (21, -1.2)): kit.point((x, y, height(x, y) + 1.5), 190 if x > 30 else 90, (1, .25, .04), .4)
     F = {'tracks': (.7, 12), 'crater': (.55, 10.8), 'fps': (2.2, 45)}.get(view, (None, None)); o = kit.camera(cam, tgt, lens, F[0], F[1]); o.data.clip_end = 60000; o.data.clip_start = .1
-    c = kit.scene.cycles; c.transparent_max_bounces = 24; c.use_adaptive_sampling = True; c.adaptive_threshold = .02; c.caustics_reflective = c.caustics_refractive = False
+    c = kit.scene.cycles; c.transparent_max_bounces = 40; c.use_adaptive_sampling = True; c.adaptive_threshold = .02; c.caustics_reflective = c.caustics_refractive = False
     return opts

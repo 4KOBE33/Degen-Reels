@@ -26,6 +26,17 @@ def noise(x, y, seed=0):
 def smooth(a, b, x):
     t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
 
+def clamp01(x): return np.clip(x, 0, 1)
+
+def plates(x, y, seed=0):
+    """Splits the plane into irregular slabs. Returns (random number per slab, distance to the nearest crack)."""
+    ix, iy = np.floor(x).astype(np.int64), np.floor(y).astype(np.int64); d1 = np.full(np.shape(x), 9., np.float32); d2 = d1.copy(); who = np.zeros_like(d1)
+    for i in (-1, 0, 1):
+        for j in (-1, 0, 1):
+            px, py = ix + i + _hash(ix + i, iy + j, seed), iy + j + _hash(ix + i, iy + j, seed + 1); d = np.hypot(px - x, py - y); new = d < d1
+            d2 = np.where(new, d1, np.minimum(d2, d)); who = np.where(new, _hash(ix + i, iy + j, seed + 2), who); d1 = np.where(new, d, d1)
+    return who, d2 - d1
+
 def capsule(u, v, u0, r0, u1, r1):
     """Signed distance to two circles joined by a skin: heel at u0, ball of the foot at u1."""
     h = u1 - u0; p = np.abs(v); q = u - u0; b = (r0 - r1) / h; a = np.sqrt(1 - b * b); k = -b * p + a * q
@@ -89,19 +100,19 @@ class SnowField:
         if not X.size: return 0.0
         rx, ry = X - pos[0], Y - pos[1]; u = rx * d[0] + ry * d[1]; v = (-rx * d[1] + ry * d[0]) * side
         # Snow tears rather than cuts, so the outline wobbles a little.
-        tear = (noise(X * 2.2, Y * 2.2, sd) - .5) * .20 + (noise(X * 7, Y * 7, sd + 1) - .5) * .11
+        tear = (noise(X * 2.2, Y * 2.2, sd) - .5) * .13 + (noise(X * 7, Y * 7, sd + 1) - .5) * .08
         s = capsule(u, v + .10 * np.cos(u * 1.3), -1.02, .54, .88, .70)
         h, rho = self.depth[w].copy(), self.density[w]; pack = self.pack[w]
         here = s < 0
         if not here.any(): return 0.0
         h0, p0 = float(np.median(h[here])), float(pack[here].mean())
-        sink = min(h0 * .62, 2.05 * weight ** .6) * (1 - .88 * p0)          # packed snow holds you up
+        sink = min(h0 * .45, 1.62 * weight ** .6) * (1 - .88 * p0)          # packed snow holds you up
         # Sole: heel strikes deepest, arch rides high, and bar lugs leave a tread.
         lug = smooth(.05, .22, np.abs(((u + .30 * np.abs(v)) * 2.1) % 1 - .5)) * smooth(.0, -.14, s) * (np.abs(u + .12) > .20)
-        shape = 1 + .10 * smooth(-.5, -1.3, u) + .05 * smooth(.6, 1.4, u) - .10 * np.exp(-((u + .15) / .35) ** 2) - .085 * lug
+        shape = 1 + .10 * smooth(-.5, -1.3, u) + .05 * smooth(.6, 1.4, u) - .10 * np.exp(-((u + .15) / .35) ** 2) - .07 * lug
         press = smooth(.05, -.03, s + tear * .5) * sink * shape
         # Lifting the foot rakes a shallow furrow ahead of the toe; the heel scuffs one behind.
-        toe = smooth(.26, -.20, capsule(u, v, 1.0, .50, 2.3, .34) + tear * 1.6) * smooth(2.7, 1.1, u) * .40
+        toe = smooth(.26, -.20, capsule(u, v, 1.0, .52, 2.9, .26) + tear * 1.6) * smooth(3.3, 1.1, u) * .50
         heel = smooth(.22, -.16, capsule(u, v, -2.0, .26, -1.0, .40) + tear * 1.6) * smooth(-2.4, -1.1, u) * .26
         drag = np.maximum(np.maximum(toe, heel) * sink * (.75 + .5 * noise(X * 3, Y * 3, sd + 2)) - press, 0)
         floor = np.minimum(h, np.maximum(h0 - press, .12)); down = np.where(press > .02 * sink, h - floor, 0)
@@ -111,9 +122,14 @@ class SnowField:
         dug += float(self._take(w, drag * rho).sum())
         # The walls next to the boot are pressed too, which is why they stand up straight.
         self.bond[w] = np.maximum(self.bond[w], smooth(.75, .25, s) * .9)
-        # The rim: raised, broken, higher at the outside and in front of the toe.
+        # Slabs: the crust round the hole cracks into plates; some sag towards the hole, and the cracks shed crumbs onto the floor.
+        wob = noise(X * 3, Y * 3, sd + 8) * .35; cell, edge = plates(X * .95 + sd + wob, Y * .95 - wob, sd + 6); near = smooth(1.05, .12, s) * (s > .03) * (1 - pack) * smooth(.46, .56, noise(X * .8, Y * .8, sd + 9))
+        sag = near * np.where(cell > .50, (cell - .50) * 1.5, 0); self.depth[w] = np.maximum(self.depth[w] * (1 - .16 * sag), self.mass[w] / HARD)
+        crumbs = float(self._take(w, near * smooth(.055, .01, edge) * .10 * self.density[w]).sum()); chute = smooth(-.02, -.12, s) * smooth(-.55, -.12, s) * np.maximum(clamp01(noise(X * 2.4, Y * 2.4, sd + 7) - .42), 0)
+        self._give(w, chute, crumbs, cap=.30)
+        # The rim: most of the snow is thrown ahead of the toe, a little is squeezed up at the sides.
         clump = noise(X * 1.5, Y * 1.5, sd + 3) * .9 + noise(X * 4.5, Y * 4.5, sd + 4) * .7 + noise(X * 11, Y * 11, sd + 5) * .35 - .55
-        rim = smooth(.02, .14, s) * np.exp(-np.maximum(s, 0) / .34) * np.maximum(clump, .03) * (1 + .9 * smooth(.4, 1.6, u) + .35 * np.sign(v))
+        rim = smooth(.02, .14, s) * np.exp(-np.maximum(s, 0) / (.24 + .30 * smooth(.5, 1.7, u))) * np.maximum(clump, .03) * (.42 + 2.6 * smooth(.5, 1.7, u) + .20 * np.sign(v))
         rim *= 1 - .92 * smooth(.02, .12, drag)                     # the scuffs stay open
         self._give(w, rim, dug, cap=.42)
         self.rough[w] = np.clip(np.where(s < -.05, self.rough[w] * .3, self.rough[w] + .55 * np.exp(-np.maximum(s, 0) / .8) + (drag > .03) * .3), 0, 1)
@@ -130,12 +146,12 @@ class SnowField:
         ring = noise(np.cos(th) * 1.8 + 9, np.sin(th) * 1.8 + 9, sd) - .5; ring2 = noise(X * 1.1, Y * 1.1, sd + 8) + .5 * noise(X * 2.7, Y * 2.7, sd + 9) - .75
         q = r / (R * (1 + .42 * ring + .24 * ring2)); h0 = float(np.median(self.depth[w][r < R])) if (r < R).any() else 0
         tough = 1 - .55 * float(self.pack[w][r < R].mean()) if (r < R).any() else 1
-        bowl = np.maximum(1 - q ** 2.4, 0) ** .8 * min(1.02 * R * tough, h0 * .84)
+        bowl = np.maximum(1 - q ** 5, 0) ** .75 * (.80 + .20 * np.maximum(1 - q * q, 0)) * min(1.05 * R * tough, h0 * .80)
         steps = 1 + .22 * (noise(X * 1.6, Y * 1.6, sd + 2) - .5) + .14 * (noise(X * 5, Y * 5, sd + 3) - .5)      # slabs breaking off the wall
         bowl *= np.where(q < .30, 1, steps); core = smooth(.40, .10, q)
         rho = self.density[w]; bowl = np.minimum(bowl + core * .55 * R, self.depth[w] * .97); melt_part = core * .8
         dm = self._take(w, bowl * rho); melted = float((dm * melt_part).sum()); thrown = float(dm.sum()) - melted
-        self.wet[w] += dm * melt_part * .35; self._lose(melted * .65)                  # some of the melt stays as water, the rest is steam
+        rim = smooth(.70, .92, q) * smooth(1.16, .98, q); ws = float(rim.sum()); self.wet[w] += dm * melt_part * .25 + (rim * (melted * .10 / ws) if ws else 0); self._lose(melted * (.65 if ws else .75))                  # some of the melt stays as water, the rest is steam
         # Ejecta: a thick collar at the lip, thinning quickly, in rays and clods, pushed on in the direction of the shot.
         ray = noise(np.cos(th) * 3.4 + 50, np.sin(th) * 3.4 + 50, sd + 4) ** 2 * 1.9 + .15
         clod = np.maximum(noise(X * 1.3, Y * 1.3, sd + 5) + noise(X * 3.6, Y * 3.6, sd + 6) * .8 + noise(X * 9, Y * 9, sd + 7) * .4 - .75, .02)
@@ -143,8 +159,8 @@ class SnowField:
         gone = .08 * thrown; self._lose(gone); self._give(w, fall * ray * clod, thrown - gone, .45, .75 * energy ** (1 / 3))
         self.rough[w] = np.clip(self.rough[w] + smooth(3.4, .8, q) * .9, 0, 1) * (1 - core)
         # Shock hardens the bowl so its walls hold.
-        self.bond[w] = np.maximum(self.bond[w], smooth(1.35, .9, q) * .45)
-        self.heat[w] = np.maximum(self.heat[w], 1.15 * energy ** .25 * np.exp(-(q / .46) ** 2.6))
+        self.bond[w] = np.maximum(self.bond[w], smooth(1.35, 1.0, q) * .95); self.ice[w] = np.maximum(self.ice[w], smooth(1.06, .84, q + .5 * ring2) * .95)      # the flash glazes the walls
+        self.heat[w] = np.maximum(self.heat[w], 1.15 * energy ** .25 * np.exp(-(q / .30) ** 2.2))
         return {'radius': R, 'thrown': thrown * self.cell ** 2, 'melted': melted * self.cell ** 2}
 
     # ---- time ----
@@ -201,11 +217,11 @@ class SnowField:
         k = np.hypot(X - pos[0], Y - pos[1]) < .7
         sink = float((self.depth[w] * .62 * (1 - self.pack[w]) ** 2)[k].mean()); return 1 / (1 + .33 * sink)
 
-def walk(field, pts, stride=6.6, width=1.05, weight=1.0, seed=3, first=1):
+def walk(field, pts, stride=7.0, width=1.05, weight=1.0, seed=3, first=1):
     """Tread a line of alternating prints along a path; returns [(x, y, dir, side)]."""
     rng = np.random.default_rng(seed); P = np.array(pts, float); seg = np.hypot(*np.diff(P, axis=0).T); L = np.r_[0, np.cumsum(seg)]; out = []; side = first
     for s in np.arange(1, L[-1] - .5, stride):
-        s += rng.uniform(-.5, .5); c = np.array([np.interp(s, L, P[:, i]) for i in (0, 1)]); e = np.array([np.interp(s + 1.5, L, P[:, i]) for i in (0, 1)]) - np.array([np.interp(s - 1.5, L, P[:, i]) for i in (0, 1)])
+        s += rng.uniform(-1.1, 1.1); c = np.array([np.interp(s, L, P[:, i]) for i in (0, 1)]); e = np.array([np.interp(s + 1.5, L, P[:, i]) for i in (0, 1)]) - np.array([np.interp(s - 1.5, L, P[:, i]) for i in (0, 1)])
         a = np.arctan2(e[1], e[0]) + side * rng.uniform(.06, .22); n = np.array([-np.sin(a), np.cos(a)]) * side * (width + rng.uniform(-.2, .25)); d = (np.cos(a), np.sin(a))
         field.step(c + n, d, weight * rng.uniform(.88, 1.15), side); out.append((*(c + n), a, side)); side = -side
     return out

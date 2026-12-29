@@ -4,7 +4,7 @@ import numpy as np
 from mathutils import Vector
 import kit
 from kit import plate, tube, wire, add, group
-from snowkit import painted, emitter, mesh, wisps, wisp_mat, noise, fbm, scatter, rock_mat
+from snowkit import snow_plain, painted, emitter, mesh, grid, noise, smooth, fbm
 
 # kit's lights ignore the group being built, so hang them off it here.
 def area(*a, **k): o = kit.area(*a, **k); o.parent = kit.parent; o.visible_camera = False; return o
@@ -12,7 +12,8 @@ def point(*a, **k): o = kit.point(*a, **k); o.parent = kit.parent; o.visible_cam
 
 M = {}
 def mats():
-    M.clear(); M.update(
+    M.clear(); M.update(CAP=snow_plain(),
+        
         IRON=painted('Iron', (.060, .064, .070), .55, .55, .5, .5), OCHRE=painted('Ochre', (.34, .155, .028), .55, .55, .1, .5), DARK=painted('DarkIron', (.022, .024, .028), .35, .6, .4, .45),
         GREY=painted('Grey', (.17, .185, .20), .6, .6, .15, .55), TEAL=painted('Teal', (.035, .115, .125), .6, .55, .1, .55), INNER=painted('Inner', (.10, .085, .07), .5, .6, .2, 0, frost=0),
         CLOTH=painted('Cloth', (.30, .10, .035), .1, .9, 0, .2, wear=(.2, .09, .05)), CABLE=painted('Cable', (.012, .012, .014), 0, .7, 0, .35, frost=.6), WOOD=painted('Bone', (.30, .29, .26), .3, .7, 0, .6),
@@ -39,39 +40,75 @@ def slab_yz(name, pts, x0, x1, mat, bevel=.3):
     ar = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(pts, pts[1:] + pts[:1])); pts = pts if ar > 0 else pts[::-1]; n = len(pts)
     return add(name, [(x0, *p) for p in pts] + [(x1, *p) for p in pts], [tuple(range(n - 1, -1, -1)), tuple(range(n, 2 * n))] + [(i, (i + 1) % n, (i + 1) % n + n, i + n) for i in range(n)], mat, bevel, 2)
 
+# The mouth of Deepcut 9: six uneven sides, leaning with the ice that has been pushing on it for years. (y, z) in the door plane.
+MOUTH = [(-27, -3), (-34, 19), (-20, 46), (15, 53), (32, 28), (26, -3)]; HEART = (1.5, 25)
+def grow(k, dz=0): return [(HEART[0] + (y - HEART[0]) * k, (HEART[1] + (z - HEART[1]) * k + dz) if z > 0 else -4) for y, z in MOUTH]
+def inside(y, z, k=1.0):
+    """Mask: is (y, z) within the mouth grown by k?"""
+    P = grow(k); ok = np.ones(np.shape(y), bool)
+    for (y0, z0), (y1, z1) in zip(P, P[1:] + P[:1]): ok &= ((y1 - y0) * (z - z0) - (z1 - z0) * (y - y0)) <= 0
+    return ok
+def frame6(name, x0, x1, k0, k1, mat, bevel=.4):
+    """A six-sided portal frame between two sizes of the mouth, open at the floor, one welded beam per side."""
+    A, B = grow(k0), grow(k1)
+    for i in range(5): slab_yz(name, [A[i], B[i], B[i + 1], A[i + 1]], x0, x1, mat, bevel)
+
+def rail(pts, h=10, mat='OCHRE'):
+    """Handrail through floor points, with posts and a knee bar."""
+    P = [Vector(p) for p in pts]; up = Vector((0, 0, h)); wire('Rail', [tuple(p + up) for p in P], .32, M[mat], False); wire('KneeRail', [tuple(p + up * .55) for p in P], .22, M[mat], False)
+    for a, b in zip(P, P[1:]):
+        n = max(1, round((b - a).length / 9))
+        for i in range(n + 1): p = a.lerp(b, i / n); tube('RailPost', p - Vector((0, 0, 3)), p + up, .30, M[mat], 8, bevel=0)
+def ladder(p0, p1, side=(0, 1, 0), w=4.2, hoops=True):
+    p0, p1, s = Vector(p0), Vector(p1), Vector(side) * w / 2; n = int((p1 - p0).length / 3)
+    for k in (-1, 1): tube('LadderRail', p0 + s * k, p1 + s * k, .30, M['OCHRE'], 8, bevel=0)
+    for i in range(1, n): p = p0.lerp(p1, i / n); tube('Rung', p - s, p + s, .22, M['GREY'], 6, bevel=0)
+    if hoops:
+        for i in range(8, n, 4): p = p0.lerp(p1, i / n); wire('Hoop', [tuple(p + s * math.cos(a) * 1.25 + Vector((-4.6 * math.sin(a), 0, 0))) for a in np.linspace(0, math.pi, 9)], .16, M['OCHRE'], False)
+
 def deepcut(loc):
-    """A shaft bored by a machine: round throat, three-petal iris door jammed part open, warm works inside. Faces -X, floor at z=0."""
-    random.seed(9); g = group('Deepcut', loc); R = 31; zc = 23; I, O, D, GR = M['IRON'], M['OCHRE'], M['DARK'], M['GREY']
-    # Throat: stepped collars, thick at the lip
-    ring('Lip', -13, -3, R, R + 8, I, zc, 64, bevel=.8); ring('LipBand', -13.6, -12.6, R + 5.2, R + 7.2, O, zc, 64); ring('Collar', -4, 9, R - 1.5, R + 5, D, zc, 64); ring('Track', 2, 10, R - 4, R, I, zc, 64, bevel=.5)
-    for i in range(24):       # clamp blocks and studs all round the lip
-        a = math.radians(i * 15 + 7.5); c, s = math.cos(a), math.sin(a)
-        if zc + (R + 6) * s < -3: continue
-        w = 2.0 if i % 3 else 3.4; rr = lambda r, t: (r * c - t * s, zc + r * s + t * c)
-        slab_yz('Clamp', [rr(R - .8, -w), rr(R + 9.4, -w * .8), rr(R + 9.4, w * .8), rr(R - .8, w)], -15.2 if i % 3 == 0 else -14.2, -5, O if i % 3 == 0 else I, .45)
-        for t in (-.9, .9): p = rr(R + 4, t * w * .5); tube('Stud', (-16.1, *p), (-13, *p), .55, GR, 8, bevel=.1)
-    # Iris door: three heavy curved petals, each retracted a bit, the lower right one further (it is jammed)
-    for k, (a0, pull) in enumerate(((90, 5.0), (210, 4.0), (330, 11.0))):
-        a = math.radians(a0); ox, oz = pull * math.cos(a), pull * math.sin(a); pts = [(0, 0)]
-        for i in range(17): b = math.radians(a0 - 60 + 120 * i / 16); pts.append(((R - 1) * math.cos(b), (R - 1) * math.sin(b)))
-        def T(r, b, dx=0): return (r * math.cos(b) + ox, zc + r * math.sin(b) + oz)
-        slab_yz('Petal', [(p[0] + ox, zc + p[1] + oz) for p in pts], 3.5, 7.5, D, .5)
-        for r0, r1, m, x in ((8, 17, I, 2.2), (18.5, 27, GR, 2.6)):      # raised armour plates
-            q = [T(r0, a - .80), *[T(r1, a - .86 + 1.72 * i / 10) for i in range(11)], T(r0, a + .80)]; slab_yz('PetalPlate', q, x, 4.2, m, .35)
-        for e in (-1, 1):        # toothed seal along each edge, worn ochre
-            b = a + e * math.radians(60)
-            for j in range(7):
-                r = 3 + j * 4; n = Vector((-math.sin(b), math.cos(b))) * -e; c = Vector((math.cos(b), math.sin(b))); o = Vector((ox, zc + oz)); f = lambda r, d: tuple(o + c * r + n * d)
-                slab_yz('Tooth', [f(r, -.2), f(r + 2.4, -.2), f(r + 2.0, 2.1), f(r + .4, 2.1)], 2.4, 7.0, O if j % 2 else D, .15)
-        p, q = T(R + 1, a), T(12, a); tube('Ram', (1.0, *p), (1.0, *q), 1.5, D, 24, bevel=.2); tube('RamRod', (1.0, *T(20, a)), (1.0, *T(9, a)), .8, GR, 20); tube('RamFoot', (-.2, *T(9, a)), (3, *T(9, a)), 2.3, I, 24, bevel=.3)
-    # The works: ribbed tunnel, lit warm, gantry rails, ore carts, a second lit bulkhead far in
-    for i in range(9): ring('Rib', 14 + i * 17, 17.5 + i * 17, R - 5, R - 1.5, M['INNER'], zc, 40, bevel=.3)
-    ring('Bore', 9, 170, R - 2, R - 1.6, M['INNER'], zc, 40, bevel=0); box('TunnelFloor', (80, 0, -1.2), (180, 50, 2.6), M['INNER'], .2); slab_yz('EndWall', [(R * math.cos(t), zc + R * math.sin(t)) for t in np.linspace(0, 6.28, 25)[:-1]], 165, 168, M['INNER'])
+    """The station mouth: a leaning six-sided steel portal gripped by five mismatched ice anchors, three sliding leaves jammed part open. Faces -X, floor z=0."""
+    random.seed(9); g = group('Deepcut', loc); zc = 25; I, O, D, GR = M['IRON'], M['OCHRE'], M['DARK'], M['GREY']
+    frame6('Portal', -11, 8, 1.0, 1.20, I, .9); frame6('PortalFace', -13, -10, 1.045, 1.11, D); frame6('PortalInner', -4, 9, .93, 1.01, D, .5)
+    A, B = grow(1.115), grow(1.165)
+    for i in (1, 2, 4): slab_yz('PaintEdge', [tuple(np.add(A[i], np.subtract(A[i + 1], A[i]) * u)) for u in (.12, .80)] + [tuple(np.add(B[i], np.subtract(B[i + 1], B[i]) * u)) for u in (.80, .12)], -11.7, -10.8, O, .15)
+    for i in range(5):       # welded gussets and a few big nuts along each beam, spaced by eye
+        P, Q = np.array(grow(1.08)[i]), np.array(grow(1.08)[i + 1]); L = np.linalg.norm(Q - P); s = 3 + random.uniform(0, 2)
+        while s < L - 3: p = P + (Q - P) * s / L; tube('Nut', (-14.0, *p), (-12.8, *p), .75, GR, 6, bevel=.1); s += random.uniform(5, 11)
+    # Five anchors, no two alike: a jaw over the beam, a thick arm, and spikes driven into the glacier
+    for ang, r0, L, w, m in ((158, 32, 30, 9.5, O), (116, 27, 21, 6.0, I), (63, 27, 27, 7.5, O), (17, 31, 17, 10.5, I), (196, 33, 14, 7.0, GR)):
+        a = math.radians(ang); d = np.array((math.cos(a), math.sin(a))); n = np.array((-d[1], d[0])); c = np.array(HEART); f = lambda r, t: tuple(c + d * r + n * t)
+        # find where the beam is in this direction
+        r = next(q for q in np.arange(10, 80, .5) if not inside(*(c + d * q), 1.0)); slab_yz('Jaw', [f(r - 1.5, -w * .62), f(r + 5, -w * .70), f(r + 10, -w * .42), f(r + 10, w * .42), f(r + 5, w * .70), f(r - 1.5, w * .62)], -18.5, -9, m, .8)
+        slab_yz('JawCap', [f(r + .5, -w * .36), f(r + 7.5, -w * .36), f(r + 7.5, w * .36), f(r + .5, w * .36)], -20, -18, D, .4); slab_yz('Arm', [f(r + 7, -w * .30), f(r + L, -w * .20), f(r + L, w * .20), f(r + 7, w * .30)], -15.5, -5, I if m is not I else O, .6)
+        q = f(r + L, 0); tube('Shoe', (-16, *q), (6, *q), w * .42, D, 8, bevel=.4)
+        for t in (-1, 1): q = f(r + L - 1, t * w * .55); tube('Spike', (-19 + t, *q), (9, *q), .9, GR, 10, bevel=.1); tube('SpikeHead', (-20 + t, *q), (-18.4 + t, *q), 1.6, GR, 6, bevel=.2)
+        for t in (-1, 1): tube('JawPin', (-20.8, *f(r + 4, t * w * .2)), (-19.6, *f(r + 4, t * w * .2)), 1.0, GR, 6, bevel=.15)
+    # Three sliding leaves. They meet at the heart of the door; the light between them is the seam. The left one is jammed furthest open.
+    P = MOUTH; H = np.array(HEART); hit = lambda ang: next(tuple(H + q * np.array((math.cos(math.radians(ang)), math.sin(math.radians(ang))))) for q in np.arange(5, 90, .25) if not inside(H[0] + q * math.cos(math.radians(ang)), H[1] + q * math.sin(math.radians(ang)), 1.0))
+    s1, s2, s3 = hit(38), hit(150), hit(268)
+    for pts, (dy, dz), m, m2 in (([s1, P[3], P[2], s2], (.5, 4.5), D, GR), ([s2, P[1], P[0], s3], (-4.0, -1.0), D, GR), ([s3, P[5], P[4], s1], (9.0, -.5), D, I)):
+        T = lambda p, k=1.0, o=None: tuple(np.array((dy, dz)) + (np.array(p) - o) * k + o) if o is not None else (p[0] + dy, p[1] + dz)
+        full = [HEART] + pts; mid = np.mean(np.array(full), 0); slab_yz('Leaf', [T(p) for p in full], 3, 7.5, m, .5); slab_yz('LeafPlate', [T(p, .80, mid) for p in full], 1.8, 3.6, m2, .5); slab_yz('LeafPlate2', [T(p, .46, mid) for p in full], .9, 2.4, m, .4)
+        for p in (pts[0], pts[-1]):      # stepped rubbing strips along the seam, worn paint
+            p, h = np.array(p), H; e = (p - h) / np.linalg.norm(p - h); nn = np.array((-e[1], e[0])); nn = nn if np.dot(nn, mid - h) > 0 else -nn; L = np.linalg.norm(p - h)
+            for u0, u1, wd in ((1.5, L * .38, 1.7), (L * .42, L * .66, 2.3), (L * .70, L - 2, 1.5)): slab_yz('Strip', [T(h + e * u0 + nn * .1), T(h + e * u1 + nn * .1), T(h + e * u1 + nn * wd), T(h + e * u0 + nn * wd)], 1.6, 3.4, O, .15)
+        c = mid + (dy, dz); o = c + (mid - H) / np.linalg.norm(mid - H) * 13; tube('Ram', (-.2, *c), (-.2, *o), 1.3, D, 20, bevel=.2); tube('RamFoot', (-1.6, *c), (2, *c), 2.0, I, 6, bevel=.3)
+    # The works: six-sided ribs, lit warm, ore carts, a bulkhead far in
+    for i in range(9): x = 14 + i * 17; a_, b_ = grow(.86), grow(.965); [slab_yz('Rib', [a_[j], b_[j], b_[j + 1], a_[j + 1]], x, x + 3.5, M['INNER'], .3) for j in range(5)]
+    a_, b_ = grow(.965), grow(.985); [slab_yz('Bore', [a_[j], b_[j], b_[j + 1], a_[j + 1]], 9, 170, M['INNER'], 0) for j in range(5)]
+    box('TunnelFloor', (80, 0, -1.2), (180, 56, 2.6), M['INNER'], .2); slab_yz('EndWall', grow(1.0), 165, 168, M['INNER'])
     for i in range(5):
-        for k in (-1, 1): box('TunnelLamp', (24 + i * 30, k * 21, zc + 13), (9, .8, 1.2), M['HOT'], .1); 
+        for k in (-1, 1): box('TunnelLamp', (24 + i * 30, k * 19, zc + 13), (9, .8, 1.2), M['HOT'], .1)
         point((28 + i * 30, 0, zc + 10), 38000 if i else 20000, (1, .47, .17), 5)
     for y, z, r in ((-22, 30, 1.6), (-23, 26, 1.0), (21.5, 33, 2.0)): tube('TunnelPipe', (10, y, z), (165, y, z), r, D, 16)
     for x, y, s in ((60, -9, 9), (78, -10, 9), (52, 13, 7)): box('Cart', (x, y, s * .55), (s * 1.6, s, s), O, .5)
+    # A man-sized hatch in the right leaf's side beam, with its own step, rail and lamp
+    slab_yz('HatchFrame', [(-46.5, -1), (-46.5, 19.5), (-44, 22), (-38, 22), (-36, 19.5), (-36, -1)], -14.5, -4, D, .4); slab_yz('Hatch', [(-45, 1), (-45, 18.6), (-43.5, 20.2), (-38.7, 20.2), (-37.4, 18.6), (-37.4, 1)], -15.4, -13, O, .4); box('HatchSlit', (-15.6, -41.2, 15.4), (.4, 4, 1.2), M['HOT'], .1); tube('HatchBar', (-16.2, -44, 9.6), (-16.2, -39, 10.6), .4, GR, 10)
+    box('HatchStep', (-20, -41, -.4), (11, 12, 1.6), D, .3); rail([(-25, -35.4, 0), (-15.5, -35.4, 0)]); tube('HatchLamp', (-15, -41.2, 24), (-18, -41.2, 23.4), 1.0, M['LAMP'], 16)
+    rail([(-14, 40, 0), (-30, 38, 0), (-44, 36, -1)])
+    ladder((-15.5, 77.5, -2), (-15.5, 77.5, 26)); rail([(-15, 41, 25), (-15, 67, 25)], 9)
+    ladder((2.2, -34, 40), (2.2, -34, 88), hoops=False)
     # Apron: grated ramp half under snow, bollard lamps
     box('Apron', (-26, 0, -1.6), (42, 50, 2.4), D, .4)
     for y in range(-24, 25, 4): box('ApronRib', (-26, y, -.2), (41, .7, .6), I, .1)
@@ -83,30 +120,60 @@ def deepcut(loc):
     for y in (y0 + 3.5, y0 + 9, y0 + 14.5): box('WinFrame', (-13.2, y, 15.5), (1.2, 5, 5.4), D, .25); box('WinGlow', (-13.7, y, 15.5), (.5, 3.9, 4.2), M['HOT'], .1); box('Mullion', (-14.1, y, 15.5), (.5, .4, 4.4), D, .05)
     box('CrewFrame', (-13.4, y0 - 1.5, 10), (1.6, 11, 22), D, .3); box('CrewDoor', (-14.0, y0 - 1.5, 10), (1.4, 9, 20), O, .4); box('CrewSlit', (-14.9, y0 - 1.5, 15.5), (.4, 5, 1.4), M['HOT'], .1); tube('CrewWheel', (-15.6, y0 - 1.5, 10), (-15.0, y0 - 1.5, 10), 1.5, GR, 24, inner=1.15, bevel=.08)
     # Floodlights on the lip
-    for y in (-26, -9, 11, 28):
-        z = zc + math.sqrt((R + 8) ** 2 - y * y); tube('FloodArm', (-10, y, z - 1), (-19, y, z + 5), .5, D, 12); tube('FloodCan', (-18, y, z + 6), (-22, y, z + 3.6), 1.6, D, 24, r1=2.6, inner=0); tube('FloodLens', (-22.05, y, z + 3.6), (-22.3, y, z + 3.45), 2.2, M['LAMP'], 24)
+    for y in (-24, -7, 12, 27):
+        z = np.interp(y, [-34, -20, 15, 32], [20, 50, 58, 32]) + 5; tube('FloodArm', (-10, y, z - 1), (-19, y, z + 5), .5, D, 12); tube('FloodCan', (-18, y, z + 6), (-22, y, z + 3.6), 1.6, D, 24, r1=2.6, inner=0); tube('FloodLens', (-22.05, y, z + 3.6), (-22.3, y, z + 3.45), 2.2, M['LAMP'], 24)
         L = area((-23, y, z + 3), (-62, y * 1.5, 0), 4, 5200, (1, .58, .26)); L.data.spread = math.radians(110)
     # Pipework: a bundle that climbs out of the snow, runs along the face, and into the ice
     for i, (r, m) in enumerate(((2.4, I), (1.5, O), (1.5, GR), (.9, D))):
         z = 34 - i * 5.2; x = -8 - i * .8
-        tube('PipeRun', (x, -48, z), (x - 2, -150 + i * 9, z - 5), r, m, 24); 
+        tube('PipeRun', (x, -48, z), (x - 2, -150 + i * 9, z - 5), r, m, 24); capline((x, -48, z), (x - 2, -150 + i * 9, z - 5), r, .9, i)
         for j in range(8): y = -52 - j * 12; tube('Flange', (x - .02 * j * 5 * .2 - (abs(y) - 48) * .02, y, z - (abs(y) - 48) * .05), (x - (abs(y) - 48) * .02, y - 1, z - (abs(y) - 48) * .05), r * 1.45, D, 24, bevel=.1)
         tube('PipeDown', (x, -47 - i * 2.4, z + r), (x, -47 - i * 2.4, -6), r, m, 24); tube('Elbow', (x - r * 1.2, -47 - i * 2.4, z), (x + r * 1.2, -47 - i * 2.4, z), r * 1.35, D, 24, bevel=.2)
     for y in (-66, -92, -118): box('PipeBracket', (-7, y, 22), (7, 2.2, 36), D, .3)
     tube('ValveStem', (-11, -58, 30), (-17, -58, 30), .5, GR, 12); tube('ValveWheel', (-17.4, -58, 30), (-16.6, -58, 30), 3.4, O, 32, inner=2.7, bevel=.15)
     for a in range(3): t = math.radians(a * 60); tube('Spoke', (-17, -58 - 3 * math.cos(t), 30 - 3 * math.sin(t)), (-17, -58 + 3 * math.cos(t), 30 + 3 * math.sin(t)), .28, O, 8)
+    for y in (-66, -92, -118): c = kit.parent; group('BracketCap', (-7, y, 40), under=c); cap(7, 2.6, .9, 0, 7); kit.parent = c
+    c = kit.parent; group('RoofCap', (-4, y0 + 7, 25), under=c); cap(24, 30, 1.5, 0, 12); kit.parent = c
     # Exhaust stacks above, one breathing steam
     for y, h, r in ((-34, 32, 3.2), (-42, 24, 2.3)):
         tube('Stack', (6, y, 40), (6, y, 58 + h), r, I, 32, bevel=.2); tube('StackCap', (6, y, 58 + h), (6, y, 61 + h), r * 1.35, O, 32, inner=r * .9, bevel=.2)
         for z in (62, 72, 82): 
             if z < 56 + h: tube('StackBand', (6, y, z), (6, y, z + 1), r * 1.14, D, 32, bevel=.1)
-    # Drill head trophy: the worn cutter that made the shaft, leaning in the snow
+    # The worn cutter head, dumped in the snow
     c = Vector((-34, 62, 6)); ax = Vector((-.55, .15, .55)).normalized()
     for i in range(5): tube('Cutter', c + ax * (i * 2.6), c + ax * (i * 2.6 + 2.2), 11 - i * 2.1, I if i % 2 else D, 12, r1=9.6 - i * 2.1, bevel=.4)
     q = ax.to_track_quat('Z', 'Y')
     for i in range(5):
         for j in range(12 - i * 2): t = 2 * math.pi * j / (12 - i * 2) + i * .4; r = 10.6 - i * 2.1; e = Vector((math.cos(t), math.sin(t), 0)); tube('Bit', c + ax * (i * 2.6 + .8) + q @ (e * r), c + ax * (i * 2.6 + 2.4) + q @ (e * (r + 2.0)), .8, GR, 6, r1=.15, bevel=.05)
     kit.parent = None; return g
+
+def cap(a, b, h, z, seed=0, mat=None, round_=False):
+    """A pillow of settled snow on a flat top a x b, slumping over the edges."""
+    n = max(14, int(a * 2.2)); m = max(12, int(b * 2.2)); U, V = np.meshgrid(np.linspace(-1, 1, n), np.linspace(-1, 1, m), indexing='ij')
+    if round_: U, V = U * np.sqrt(1 - V * V / 2), V * np.sqrt(1 - U * U / 2)
+    X, Y = U * a / 2, V * b / 2; wob = fbm(X / 3 + seed * 7, Y / 3, 3, seed); e = (1 - np.hypot(U, V)) if round_ else np.minimum(1 - np.abs(U), 1 - np.abs(V)); e = np.clip(e * (4 + 1.5 * wob), 0, 1)
+    Z = z + h * np.sqrt(np.clip(1 - (1 - e) ** 2, 0, 1)) * (1 + .55 * wob) - .25; grid('Cap', X * 1.02, Y * 1.02, Z, mat or M['CAP'])
+def capline(p0, p1, r, h, seed=0):
+    """Snow lying along the top of a pipe or beam, missing in places where it fell off."""
+    p0, p1 = Vector(p0), Vector(p1); d = p1 - p0; L = d.length; n = int(L * 1.2) + 2; s = d.cross(Vector((0, 0, 1))).normalized(); T, A = np.meshgrid(np.linspace(0, 1, n), np.linspace(-1, 1, 9), indexing='ij'); on = smooth(.36, .50, noise(T * L / 11 + seed * 3.7, T * 0 + .5, seed)) * smooth(0, .02, T) * smooth(1, .98, T); g = r * .95
+    Y = A * g * (.55 + .45 * on); Z = np.sqrt(np.maximum(r * r - Y * Y, 0)) - .12 + on * h * np.sqrt(np.clip(1 - A * A, 0, 1)) * (.7 + .8 * noise(T * L / 4, T * 0, seed + 5)); grid('CapLine', p0.x + d.x * T + s.x * Y, p0.y + d.y * T + s.y * Y, p0.z + d.z * T + Z, M['CAP'])
+
+def person(x, y, z, rot=0, coat='CLOTH', stride=.5, seed=0, lamp=False, load=True):
+    """A Skarn miner, 1.8 m: long quilted storm coat, deep fur-edged hood, wrapped boots, tool roll on the back."""
+    group('Person', (x, y, z), (0, 0, rot)); rnd = random.Random(seed); D, C = M['DARK'], M[coat]
+    def loft(name, rings, mat, n=26, fold=.10):       # rings = (cx, cy, z, half depth, half width)
+        A = np.linspace(0, 2 * math.pi, n + 1); R = np.array(rings, float); zz = np.linspace(0, len(R) - 1, len(R) * 4); q = np.array([np.interp(zz, range(len(R)), R[:, k]) for k in range(5)]).T
+        f = 1 + fold * (noise(np.cos(A)[None] * 3 + seed, np.sin(A)[None] * 3 + q[:, 2:3] * .22, seed) - .5) * 2; X = q[:, 0:1] + q[:, 3:4] * np.cos(A) * f; Y = q[:, 1:2] + q[:, 4:5] * np.sin(A) * f; grid(name, X, Y, np.repeat(q[:, 2:3], n + 1, 1), mat, None, True)
+    s = 1.6 * stride
+    for k, u in ((-1, s), (1, -s)): loft('Leg', [(u * 1.0, k * .95, -.6, .75, .62), (u, k * .95, 1.2, .72, .62), (u * .9, k * .95, 3.6, .74, .66), (0, k * .85, 7.6, .9, .85)], D); tube('Boot', (u - .55, k * .95, .25), (u + .95, k * 1.0, .2), .62, D, 14, r1=.52, bevel=.2)
+    loft('Coat', [(-.1, 0, 4.0, 1.75, 2.05), (0, 0, 5.6, 1.55, 1.9), (0, 0, 8.4, 1.25, 1.65), (.05, 0, 10.2, 1.30, 1.80), (.1, 0, 12.8, 1.40, 2.20), (.15, 0, 14.1, 1.15, 1.95), (.25, 0, 14.9, .75, .95)], C)
+    loft('Hood', [(.2, 0, 14.0, 1.25, 1.35), (.35, 0, 15.2, 1.20, 1.20), (.40, 0, 16.6, 1.18, 1.10), (.20, 0, 17.7, .80, .72), (0, 0, 18.1, .15, .15)], C, fold=.05); tube('Fur', (1.15, 0, 15.9), (1.65, 0, 15.8), 1.12, M['WOOD'], 18, r1=1.0, inner=.72, bevel=.15); tube('FaceDark', (1.05, 0, 15.9), (1.2, 0, 15.9), .8, D, 16)
+    tube('Belt', (0, 0, 8.9), (0, 0, 9.5), 1.62, D, 20, bevel=.1)
+    for k in (-1, 1):
+        a = Vector((.1, k * 1.95, 13.4)); e = Vector((-.5 * k * stride + .3, k * 2.55, 10.4)); h = Vector((1.5 - .5 * k * stride, k * 2.2, 8.3)); wire('Sleeve', [tuple(a), tuple(a.lerp(e, .5)), tuple(e), tuple(e.lerp(h, .6)), tuple(h)], .72, C); tube('Mitt', h, h + (h - e).normalized() * 1.0, .58, D, 12, bevel=.2)
+        if lamp and k > 0: p = h + Vector((.4, 0, -1.6)); tube('HandLamp', p, p + Vector((0, 0, 1.2)), .5, M['LAMP'], 12, bevel=.1); point(tuple(p), 260, (1, .5, .18), .5)
+    if load: tube('Roll', (-1.75, -2.1, 12.6), (-1.75, 2.1, 12.9), .85, M['TEAL'], 18, bevel=.25); box('Pack', (-1.9, 0, 10.3), (1.6, 2.7, 3.6), D, .35)
+    kit.parent = None
 
 def mast(x, y, z, h, seed, lean=0, dish=False):
     random.seed(seed); group('Mast', (x, y, z), (lean, lean * .6, random.uniform(0, 90))); w = h * .035 + .8; D, I = M['DARK'], M['IRON']; n = int(h / (w * 1.7))
@@ -139,7 +206,7 @@ def pole(x, y, z, h=26, lamp=True, lean=(0, 0)):
     """Trail marker: tells you where the path is when the wind is up."""
     group('Pole', (x, y, z), (lean[0], lean[1], 0)); tube('PoleBody', (0, 0, -6), (0, 0, h), .55, M['DARK'], 12, r1=.42, bevel=.05)
     for a, m in ((.55, 'OCHRE'), (.62, 'WOOD'), (.69, 'OCHRE')): tube('PoleBand', (0, 0, h * a), (0, 0, h * a + 1.5), .72, M[m], 12, bevel=.05)
-    if lamp: tube('PoleLamp', (0, 0, h + .2), (0, 0, h + 2.0), .8, M['LAMP'], 16, bevel=.2); tube('PoleHat', (0, 0, h + 2), (0, 0, h + 2.8), 1.35, M['DARK'], 16, r1=.7, bevel=.1); tube('PoleSeat', (0, 0, h - .4), (0, 0, h + .3), 1.1, M['DARK'], 16, bevel=.1)
+    if lamp: tube('PoleLamp', (0, 0, h + .2), (0, 0, h + 2.0), .8, M['LAMP'], 16, bevel=.2); tube('PoleHat', (0, 0, h + 2), (0, 0, h + 2.8), 1.35, M['DARK'], 16, r1=.7, bevel=.1); tube('PoleSeat', (0, 0, h - .4), (0, 0, h + .3), 1.1, M['DARK'], 16, bevel=.1); cap(2.9, 2.9, .7, h + 2.7, 5, round_=True)
     kit.parent = None
     if lamp: point((x, y, z + h - 2.5), 1500, (1, .50, .18), 1.0)
 
@@ -150,11 +217,15 @@ def crate(x, y, z, s, rot, tilt=(0, 0), m='TEAL'):
         box('CrateBand', (u * a * .25, 0, h / 2), (.7, b + .5, h + .4), D, .1); box('CrateLatch', (u * a * .25, -b / 2 - .4, h * .72), (1.1, .6, 1.4), M['OCHRE'], .1)
         for z1 in (0, h): box('CrateRail', (0, u * b / 2, z1), (a, .8, .8), D, .1)
     for j in range(3): box('CrateRibs', (0, -b / 2 - .12, h * (.28 + .22 * j)), (a * .42, .3, .5), D, .06)
+    if max(abs(tilt[0]), abs(tilt[1])) < 30: cap(a + .4, b + .4, 1.25, h + .35, int(abs(x * 3 + y)) % 97)
     kit.parent = None
 def drum(x, y, z, rot=(0, 0, 0), m='OCHRE', r=2.9, h=8.8):
     group('Drum', (x, y, z), rot); tube('DrumBody', (0, 0, 0), (0, 0, h), r, M[m], 40, bevel=.15)
     for t in (.02, .34, .66, .98): tube('DrumHoop', (0, 0, h * t - .2), (0, 0, h * t + .2), r * 1.045, M[m], 40, bevel=.12)
-    tube('DrumRim', (0, 0, h - .1), (0, 0, h + .3), r * 1.03, M['DARK'], 40, inner=r * .92, bevel=.06); tube('Bung', (r * .55, 0, h), (r * .55, 0, h + .3), .45, M['DARK'], 12); kit.parent = None
+    tube('DrumRim', (0, 0, h - .1), (0, 0, h + .3), r * 1.03, M['DARK'], 40, inner=r * .92, bevel=.06); tube('Bung', (r * .55, 0, h), (r * .55, 0, h + .3), .45, M['DARK'], 12)
+    if abs(rot[0]) < 30: cap(r * 2, r * 2, 1.1, h + .15, int(abs(y)) % 90, round_=True)
+    kit.parent = None
+    if abs(rot[0]) > 60: a = math.radians(rot[2]); c, s = math.sin(a), -math.cos(a); capline((x, y, z), (x + c * h, y + s * h, z + h * math.cos(math.radians(rot[0]))), r, .8, 3)
 
 def wreck(loc, rot=(0, 0, 0), scale=1):
     """The hauler "Long Tithe": a keel with ore cells slung round it like a honeycomb, snapped in two, ribs open to the sky."""
@@ -171,10 +242,12 @@ def wreck(loc, rot=(0, 0, 0), scale=1):
             add('Frame', V, F, D if i % 4 else O, .3, 2)
             if i == n: break
             for k in range(S):          # skin panels between frames; lost near the break, so the ribs show
-                gone = (i / n if open_ else 0) ** 2.0 * 1.15; 
-                if q.random() < gone + .05: continue
+                gone = (i / n if open_ else 1 - i / n) ** 2.2 * 1.1 + .30 * smooth(.56, .70, noise(np.array([i / 2.6 + seed * 9]), np.array([k / 1.7]), 3))[0]
+                if q.random() < gone + .06: continue
                 a, b = math.radians(15 + 30 * k + 1.2), math.radians(45 + 30 * k - 1.2); out = r * (1.0 + .03 * q.random()); y0, z0 = hexp(a, out); y1, z1 = hexp(b, out); y2, z2 = hexp(a, out - 3); y3, z3 = hexp(b, out - 3)
-                X0, X1 = x + 1.2, x + 15.8; m = q.choice((GR, GR, I, I, I, O if q.random() < .5 else D))
+                X0, X1 = q.choice(((x + 1.2, x + 15.8), (x + 1.2, x + 15.8), (x + 1.2, x + 9.5), (x + 6, x + 16.6), (x - .5, x + 12))); m = q.choice((GR, GR, I, I, I, O if q.random() < .5 else D))
+                if q.random() < .10 + gone * .8:      # torn: one end peeled away from the frames
+                    u = q.uniform(.10, .45); y1, z1 = y1 * (1 + u), z1 * (1 + u); y3, z3 = y3 * (1 + u), z3 * (1 + u); X1 -= q.uniform(0, 5)
                 add('Skin', [(X0, y0, z0), (X1, y0, z0), (X1, y1, z1), (X0, y1, z1), (X0, y2, z2), (X1, y2, z2), (X1, y3, z3), (X0, y3, z3)], [(0, 1, 2, 3), (7, 6, 5, 4), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)], m, .4, 2)
                 if q.random() < .55:
                     ym, zm = (y0 + y1) / 2, (z0 + z1) / 2; k2 = 1.035; L = q.uniform(3, 11); w = q.uniform(.15, .32)
@@ -182,12 +255,18 @@ def wreck(loc, rot=(0, 0, 0), scale=1):
                     vs = [c - e - t - n_, c + e - t - n_, c + e + t - n_, c - e + t - n_, c - e - t + n_, c + e - t + n_, c + e + t + n_, c - e + t + n_]; add('Greeble', [tuple(v) for v in vs], [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)], q.choice((D, I, GR)), .3, 2)
             for a in (70, 110, 250): y, z = hexp(math.radians(a), r * 1.06); tube('HullPipe', (x, y, z), (x + 17, y, z), 1.1, D, 8, bevel=0)
     aft = group('Aft', (0, 0, 0), (0, 0, 0), 1, G0); section(-330, 30, 62, aft, True, 1)
-    for k in range(5):           # five engine throats in a fan, the middle one burst
-        a = math.radians(-90 + 72 * k); y, z = 34 * math.cos(a), 30 * math.sin(a); tube('Bell', (-330, y, z), (-382, y, z), 13, D, 32, r1=23, inner=11, bevel=.6)
-        for t in (-345, -358, -370): tube('BellHoop', (t, y, z), (t - 3, y, z), 17 + (-345 - t) * .28, I, 32, bevel=.4)
-    tube('EnginePlate', (-318, 0, 0), (-334, 0, 0), 66, I, 12, r1=58, bevel=1.5)
+    # Tail: the hull pinches into a thrust block, and three unequal engine bells hang off it, each knocked out of line
+    tube('ThrustBlock', (-318, 0, -4), (-352, 6, -8), 56, D, 10, r1=30, bevel=2)
+    for (y, z), L, R_, (ty, tz), m in (((-20, 10), 74, 33, (-.16, .10), I), ((27, 16), 52, 22, (.42, .26), GR), ((14, -27), 40, 16, (.10, -.50), O)):
+        o = Vector((-338, y, z)); ax = Vector((-1, ty, tz)).normalized(); qd = ax.to_track_quat('Z', 'Y'); rn = random.Random(int(R_)); ph = rn.uniform(0, 6); n = 48; prof = [(-.12, .40), (0, .36), (.10, .30), (.22, .36), (.40, .60), (.62, .80), (.82, .93), (1, 1), (1.0, .955), (.82, .88), (.55, .70), (.32, .44), (.20, .24), (.20, .01)]; V = []
+        for u, w in prof:
+            for j in range(n):     # crushed rim: one side folded in
+                a = 2 * math.pi * j / n; c = 1 - .30 * max(0, u - .3) * max(0, math.cos(a - ph)) ** 3 - .05 * u * math.sin(3 * a + ph); V.append(tuple(o + qd @ Vector((R_ * w * c * math.cos(a), R_ * w * c * math.sin(a), L * u - .10 * L * max(0, u - .5) * max(0, math.cos(a - ph))))))
+        F = [(i * n + j, i * n + (j + 1) % n, (i + 1) * n + (j + 1) % n, (i + 1) * n + j) for i in range(len(prof) - 1) for j in range(n)]; add('Bell', V, F, m, .25, 2)
+        for u, w in ((.30, .47), (.52, .73), (.74, .89)): wire('BellHoop', [tuple(o + qd @ Vector((R_ * w * 1.04 * math.cos(a), R_ * w * 1.04 * math.sin(a), L * u))) for a in np.linspace(.4, 5.4, 26)], R_ * .035, D, False)
+        for j in range(5): a = j * 1.25 + ph; wire('FuelLine', [tuple(o + Vector((22, 4 * math.cos(a), 4 * math.sin(a)))), tuple(o + qd @ Vector((R_ * .62 * math.cos(a), R_ * .62 * math.sin(a), L * .02))), tuple(o + qd @ Vector((R_ * .56 * math.cos(a + .3), R_ * .56 * math.sin(a + .3), L * .26)))], R_ * .035, D)
     for k in (-1, 1): plate('Radiator', [(-300, 40), (-180, 40), (-215, 150), (-285, 168)], 22 * k, 26 * k, GR, .6); [tube('RadRib', (-296 + i * 14, 24 * k + 3 * k, 50), (-283 + i * 8, 24 * k + 3 * k, 158 - i * 2), 1.6, D, 8, bevel=0) for i in range(8)]
-    fore = group('Fore', (150, -34, -16), (13, 9, -17), 1, G0); section(0, 290, 58, fore, False, 2)
+    fore = group('Fore', (118, -46, -30), (17, 10, -24), 1, G0); section(0, 290, 58, fore, False, 2)
     for i in range(7): tube('Nose', (290 + i * 17, 0, -i * 3), (308 + i * 17, 0, -i * 3 - 3), 60 - i * i * .95, (I, GR, D)[i % 3], 12, r1=60 - (i + 1) ** 2 * .95, bevel=1)
     plate('Bridge', [(190, 48), (262, 48), (250, 74), (232, 84), (196, 84)], -20, 20, GR, 1.5); plate('BridgeGlass', [(246, 60), (260, 56), (251, 72), (243, 74)], -17, 17, D, .4)
     tube('BridgeMast', (208, 0, 84), (202, 4, 132), 1.6, D, 8, r1=.5)
@@ -197,4 +276,16 @@ def wreck(loc, rot=(0, 0, 0), scale=1):
         if i % 3: tube('Spar', c, c + d, rnd.uniform(.8, 2.4), D if i % 2 else I, 8, bevel=.2)
         else: add('Scrap', [tuple(c + Vector(v)) for v in ((0, 0, 0), (d.x, d.y, d.z), (d.x - d.y * .5, d.y + d.x * .5, d.z * .8), (-d.y * .6, d.x * .5, 2))], [(0, 1, 2, 3)], GR if i % 2 else O, 0)
     for i in range(9): y = -50 + i * 12; wire('TornCable', [(26, y, 30 - abs(y) * .5), (44, y + 4, 12 - abs(y) * .5), (50, y + 1, -20), (56 + i * 3, y - 3, -50)], .8, D)
+    # The spine buckled when it hit: the tail kinks up and twists, the last frames before the break crumple down.
+    def bend(v):
+        x, y, z = v.x, v.y, v.z; k = smooth(-60, -190, x); a = math.radians(7.5) * k; y, z = y * math.cos(a) - z * math.sin(a), y * math.sin(a) + z * math.cos(a)
+        z += .20 * max(0, -110 - x) - 26 * smooth(-60, 40, x) ** 2 - 9 * math.exp(-((x + 112) / 16) ** 2) * (1 if z > 0 else .1); y += .10 * max(0, -110 - x) + 5 * math.exp(-((x + 112) / 14) ** 2) * math.copysign(1, y); return x, y, z
+    for o in list(aft.children):
+        me = o.data
+        if o.type == 'MESH':
+            for v in me.vertices: v.co = bend(v.co)
+            me.update()
+        elif o.type == 'CURVE':
+            for s in me.splines:
+                for p in s.points: p.co = (*bend(p.co), 1)
     kit.parent = None; return G0

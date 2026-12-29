@@ -46,7 +46,7 @@ def ico(sub):
         _ico[sub] = np.array([v.co[:] for v in b.verts]), np.array([[v.index for v in f.verts] for f in b.faces]); b.free()
     return _ico[sub]
 
-def scatter(name, P, S, mat, sub=1, seed=0, jag=.35, stretch=None, attrs=None, flat=1, cleave=0):
+def scatter(name, P, S, mat, sub=1, seed=0, jag=.35, stretch=None, attrs=None, flat=1, cleave=0, squash=1):
     """Many lumpy little stones in one mesh. P (n,3) centres, S (n,) sizes, stretch = one vector to smear them along."""
     rng = np.random.default_rng(seed); v, f = ico(sub); n = len(P); P = np.asarray(P, float); S = np.asarray(S, float)
     q = rng.normal(size=(n, 4)); q /= np.linalg.norm(q, axis=1)[:, None]; w, x, y, z = q.T
@@ -55,7 +55,7 @@ def scatter(name, P, S, mat, sub=1, seed=0, jag=.35, stretch=None, attrs=None, f
     if cleave:      # broken along flat faces, the way packed snow and ice really part
         c = rng.normal(size=(n, cleave, 3)); c /= np.linalg.norm(c, axis=2)[..., None]; t = np.einsum('vi,nci->nvc', v, c)
         lump *= np.min(np.where(t > .08, rng.uniform(.45, .95, (n, 1, cleave)) / np.maximum(t, .08), 9), 2).clip(0, 1.5)
-    ax = rng.uniform(.6, 1.15, (n, 1, 3)); L = v[None] * lump[..., None] * ax
+    ax = rng.uniform(.6, 1.15, (n, 1, 3)) * np.array([1, 1, squash]); L = v[None] * lump[..., None] * ax
     V = np.einsum('nij,nkj->nki', R, L); V[..., 2] *= flat; V *= S[:, None, None]
     if stretch is not None: d = np.asarray(stretch, float); d = d if d.ndim == 2 else d[None].repeat(n, 0); V = V + np.sign(np.einsum('nki,ni->nk', V, d))[..., None] * d[:, None] * .5
     A = {k: np.repeat(a, len(v)) for k, a in (attrs or {}).items()}
@@ -155,9 +155,10 @@ def world(planet=None):
         ring = ringr.step(1.38, 1.44) * ringr.step(2.25, 2.12) * gap * (1 - inside * v.step(-.02, .02)) * .42; shade = 1 - inside * ringr.step(1.3, 1.4) * ringr.step(2.3, 2.1) * v.step(.02, -.02) * .4
         k = (inside * lit * band * shade * .46 + ring * .30) * front
         c = g.vm('ADD', c, g.vec(k * .78, k * .86, k * 1.0))
+    grey = g.dot(c, (.30, .45, .25)); soft = g.mix(.34, c, g.vec(grey * 1.06, grey, grey * .96)); c = g.mix(g.node('LightPath', out=0), soft, c)
     g.put(g.raw('OutputWorld').inputs[0], g.node('Background', {0: c, 1: 1.0})); w.cycles.sampling_method = 'MANUAL'; w.cycles.sample_map_resolution = 512
 
-def sun(energy=3.6, color=(1, .64, .40), size=1.1, el=SUN_EL):
+def sun(energy=3.6, color=(1, .78, .58), size=.9, el=SUN_EL):
     L = bpy.data.lights.new('Sun', 'SUN'); L.energy = energy; L.color = color; L.angle = math.radians(size)
     o = bpy.data.objects.new('Sun', L); o.rotation_euler = (-direction(SUN_AZ, el)).to_track_quat('-Z', 'Y').to_euler(); kit.scene.collection.objects.link(o); return o
 
@@ -168,28 +169,36 @@ def snow_bsdf(g, normal, color=(.84, .89, .95), sss=0.0, scale=.5, sparkle=.10, 
         'Subsurface Weight': sss, 'Subsurface Radius': (.5, .8, 1.0), 'Subsurface Scale': scale, 'Subsurface Anisotropy': .3})
     if not sparkle: return b
     # Crystal size follows distance so a flash is always about one pixel wide.
-    size = g.math('POWER', 2.0, g.math('CEIL', g.math('LOGARITHM', g.node('CameraData', out=2) + .5, 2.0))) * .0021
+    size = g.math('POWER', 2.0, g.math('CEIL', g.math('LOGARITHM', g.node('CameraData', out=2) + .5, 2.0))) * .00125
     v = g.raw('TexVoronoi', {'Vector': g.pos(), 'Scale': 1 / size}); jitter = g.vm('SUBTRACT', N(g, v.outputs['Color']), (.5, .5, .5))
     n = g.vm('NORMALIZE', g.vm('ADD', g.normal(), g.scale(jitter, 1.9)))
-    return g.shade(N(g, v.outputs['Distance']).step(.42, .20) * sparkle, b, g.node('BsdfGlossy', {'Color': (1, .97, .93), 'Roughness': .28, 'Normal': n}))
+    flat = Vector((SUN.x, SUN.y, 0)).normalized(); glade = g.dot(g.scale(g.incoming(), -1), tuple(flat)).step(-.15, .85, .12, 1.0)
+    return g.shade(N(g, v.outputs['Distance']).step(.36, .22) * sparkle * glade, b, g.node('BsdfGlossy', {'Color': (1, .97, .93), 'Roughness': .17, 'Normal': n}))
+
+def snow_plain(name='SnowCap', sss=0.0, scale=.1):
+    m, g = material(name); p = g.pos(); return finish(m, g, snow_bsdf(g, g.bump(g.noise(p, 1.6, 7, .62), .5, .22), sss=sss, scale=scale, sparkle=.05))
 
 def snow_mat(name='Snow', near=True, sss=.0, scale=.5, sparkle=.10, glow=1.0):
-    """Reads the simulation from mesh attributes: pack, ice, heat, rough."""
-    m, g = material(name); p = g.pos(); pack, ice, heat, rough = (g.attr(a) for a in ('pack', 'ice', 'heat', 'rough'))
-    fine = g.noise(p, 9 if near else .35, 6, .68); grain = g.noise(p, 42, 3, .7); broad = g.noise(p, .11, 5)
-    h = fine * (.35 + rough * 1.1) + (grain * .30 if near else 0)
+    """Reads the simulation from mesh attributes (pack, ice, heat, rough, wet) and the terrain's own (crust, grain, dirt)."""
+    m, g = material(name); p = g.pos(); pack, ice, heat, rough, wet, crust, gr, dirt = (g.attr(a) for a in ('pack', 'ice', 'heat', 'rough', 'wet', 'crust', 'grain', 'dirt'))
+    fine = g.noise(p, 9 if near else .35, 6, .68); grain = g.noise(p, 46, 3, .7); broad = g.noise(p, .11, 5)
+    h = fine * (.10 + rough * 1.1 + gr * .45) + (grain * (.04 + gr * .30 + rough * .2) if near else 0)
     nrm = g.bump(h, .7, .028 if near else 1.2)
-    col = g.mix(broad.step(.3, .7), (.80, .86, .94), (.88, .91, .95)); col = g.mix(pack * .55, col, (.70, .80, .92))
-    snow = snow_bsdf(g, nrm, sss=sss, scale=scale, sparkle=sparkle, base=col)
-    crack = g.node('TexVoronoi', {'Vector': g.vm('ADD', p, g.scale(g.noise(p, 1.4, 3), .5)), 'Scale': 1.9}, feature='DISTANCE_TO_EDGE').step(.0, .035)
-    icen = g.bump(g.noise(p, 2.6, 4, .5), .5, .10)
-    glass = g.node('BsdfPrincipled', {'Base Color': g.mix(crack, (.55, .74, .84), g.mix(g.noise(p, 1.6, 4).step(.3, .7), (.045, .17, .25), (.13, .34, .43))), 'Roughness': .10, 'IOR': 1.31, 'Normal': icen, 'Coat Weight': .6, 'Coat Roughness': .04,
-        'Subsurface Weight': sss, 'Subsurface Radius': (.15, .7, 1.0), 'Subsurface Scale': scale * 1.6})
+    col = g.mix(broad.step(.3, .7), (.86, .885, .92), (.93, .935, .94)); col = g.mix(pack * .45, col, (.76, .82, .89)); col = g.mix(crust * .30, col, (.80, .86, .92))
+    col = g.mix((dirt * (fine * .7 + broad * .7)).clip(), col, (.27, .235, .21))
+    snow = snow_bsdf(g, nrm, sss=sss, scale=scale, sparkle=sparkle, base=col, rough=.62)
+    if near: snow = g.shade(crust * .16, snow, g.node('BsdfGlossy', {'Color': (.9, .94, 1), 'Roughness': .34, 'Normal': nrm}))
+    # Glaze: melted in a blink and frozen again. Grey-blue, bubbly, with runs down the wall.
+    runs = g.noise(g.vm('MULTIPLY', p, (6.5, 6.5, .9)), 1, 5, .6, .6); milk = g.noise(p, 1.3, 6, .6); icen = g.bump(runs * .8 + g.noise(p, 5, 3) * .25, .45, .07)
+    gc = g.mix(milk.step(.35, .70), (.20, .29, .345), (.52, .61, .66)); gc = g.mix(runs.step(.55, .75) * .5, gc, (.70, .76, .79))
+    glass = g.node('BsdfPrincipled', {'Base Color': gc, 'Roughness': milk.step(.3, .7, .05, .20), 'IOR': 1.31, 'Normal': icen, 'Coat Weight': .35, 'Coat Roughness': .04, 'Subsurface Weight': sss * .6, 'Subsurface Radius': (.4, .8, 1.0), 'Subsurface Scale': scale * 1.6})
     s = g.shade((ice.step(.25, .8) + (fine - .5) * ice * (1 - ice) * 3).clip(), snow, glass)
-    # Molten throat: colour climbs with heat, broken up by cooler skin.
-    skin = g.noise(p, 2.4, 5, .55, .5).step(.28, .66, .62, 1.08); t = heat * skin
-    e = g.mix(t.step(.15, .60), (.9, .035, .002), (1, .16, .012)); e = g.mix(t.step(.55, 1.05), e, (1, .50, .13))
-    s = g.node('AddShader', {0: s, 1: g.node('Emission', {0: e, 1: t.max(0.0) ** 2.6 * 6.5 * glow})})
+    s = g.node('AddShader', {0: s, 1: g.node('Emission', {0: g.mix(milk.step(.35, .7), (.35, .55, .70), (.62, .80, .92)), 1: ice * (1 - heat * 2).clip() * .06})})      # sky light that has soaked through the ice
+    # Meltwater: soaked snow goes dark and shiny before it freezes.
+    s = g.shade((wet * 9 * (fine + .2) * (1 - ice * .75)).clip() * .7, s, g.node('BsdfPrincipled', {'Base Color': (.17, .21, .245), 'Roughness': .06, 'IOR': 1.33, 'Normal': g.bump(fine, .25, .05), 'Coat Weight': 1.0, 'Coat Roughness': .02}))
+    # Only the very bottom still glows: dull red edge, orange, and a small white-hot heart.
+    t = heat * milk.step(.2, .8, .90, 1.05); e = g.mix(t.step(.18, .55), (.75, .022, .001), (1, .15, .010)); e = g.mix(t.step(.55, .88), e, (1, .42, .09)); e = g.mix(t.step(.90, 1.10), e, (1, .86, .62))
+    s = g.node('AddShader', {0: s, 1: g.node('Emission', {0: e, 1: t.max(0.0) ** 3.2 * 9 * glow})})
     return finish(m, g, s)
 
 def rock_mat(name='Rock', scale=1.0, snow_from=.62, soft=.16, far=False):
@@ -233,6 +242,17 @@ def painted(name, color, rust=.5, rough=.5, metallic=.2, snow=.55, scale=1.0, we
 def emitter(name, color, strength):
     m, g = material(name); return finish(m, g, g.node('Emission', {0: color, 1: strength}))
 
+def flake_mat(name='Flakes'):
+    """One falling flake or clump: a soft, slightly ragged spot. opacity comes from the attribute o."""
+    m, g = material(name); s, t, r = g.attr('s') * 2 - 1, g.attr('t') * 2 - 1, g.attr('id'); d = g.math('SQRT', s * s + t * t) + (g.noise(g.vec(s * 1.4 + r * 77, t * 1.4, r * 31), 1, 3) - .5) * .7
+    a = d.step(.92, .10) * g.attr('o'); lit = g.mix(r, (.62, .68, .84), (.95, .88, .86)); return finish(m, g, g.shade(a, g.node('BsdfTransparent'), g.node('Emission', {0: lit, 1: .85})), False)
+
+def streak_mat(name, color, density, scale=(5, 1.2), seed=0):
+    """Powder thrown outward: combed along t, thick at the root, frayed at the tip."""
+    m, g = material(name); s, t, r = g.attr('s'), g.attr('t'), g.attr('id'); n = g.noise(g.vec(s * scale[0] + r * 41, t * scale[1] + r * 7, r * 31 + seed), 1, 7, .66, .4); w = (s - .5).abs() * 2
+    a = (n + (1 - t) * .40 - .46 - w * w * .42).step(0, .42) * t.step(.02, .40) * t.step(1, .5) * w.step(1, .55) * density
+    return finish(m, g, g.shade(a, g.node('BsdfTransparent'), g.node('Emission', {0: color, 1: 1.0})), False)
+
 def powder_mat(name='Powder', color=(.50, .54, .58), glow=(0, 0, 0), k=0):
     m, g = material(name); s = g.node('AddShader', {0: g.node('BsdfDiffuse', {0: color}), 1: g.node('BsdfTranslucent', {0: color})})
     if k: s = g.node('AddShader', {0: s, 1: g.node('Emission', {0: glow, 1: g.attr('hot') * k})})
@@ -245,7 +265,7 @@ def wisp_mat(name, color, density=.5, scale=(1, 1), seed=0, detail=6, warm=None)
     edge = s.step(0, .28) * s.step(1, .60) * t.step(0, .22) * t.step(1, .45); a = (n + edge * .42 - .72).step(0, .55) * edge * density
     c = color if not warm else g.mix((1 - t).step(.45, 1.0), color, warm)
     e = g.node('Emission', {0: c, 1: 1.0}); return finish(m, g, g.shade(a, g.node('BsdfTransparent'), e), False)
-def wisps(name, quads, mat):
+def wisps(name, quads, mat, attrs=None):
     """quads: list of 4 corners (bottom-left, bottom-right, top-right, top-left)."""
     V = np.array(quads, float).reshape(-1, 3); n = len(quads); F = np.arange(4 * n).reshape(n, 4); rnd = np.random.default_rng(len(name)).random(n)
-    o = mesh(name, V, F, mat, False, {'s': np.tile([0, 1, 1, 0], n), 't': np.tile([0, 0, 1, 1], n), 'id': np.repeat(rnd, 4)}); o.visible_shadow = o.visible_diffuse = o.visible_glossy = False; return o
+    o = mesh(name, V, F, mat, False, {'s': np.tile([0, 1, 1, 0], n), 't': np.tile([0, 0, 1, 1], n), 'id': np.repeat(rnd, 4), **{k: np.repeat(a, 4) for k, a in (attrs or {}).items()}}); o.visible_shadow = o.visible_diffuse = o.visible_glossy = False; return o
