@@ -184,3 +184,7 @@ Then open http://localhost:3000. `npm run build:artifact` packs the whole game i
 - More bosses and raid events (Jackpot Storm, armored cash truck)
 - Crafting and hub upgrades bought with loot
 - More maps: the Hoover Dam heist and the Underground Poker Bunker
+
+## Also in this repo
+
+**[Bonk Pack](bonk-pack/)** is a separate game: a cute match-three for phones with monsters and missions.

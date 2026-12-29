@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Bonk Pack</title>
-<meta name="claude:search" content="Bonk Pack is a cute cartoon match-three game for phones. Swap hearts, eyes, skulls, potions and bats so your pack of five little creatures bonks silly monsters. Every stage has three rooms with missions to finish while you match: collect icons, break ice, bring eggs down to hatch, or make special pieces, plus a hidden secret level. Win cookies to level up your pack. Similar to Candy Crush crossed with Best Fiends.">
+<meta name="claude:search" content="Bonk Pack is a cute cartoon match-three game for phones. Swap hearts, eyes, skulls, potions and bats so your pack of five little creatures bonks silly monsters. Twenty-five stages in five worlds, three rooms each, with missions to finish while you match: collect icons, break ice, hatch eggs, free chained icons or clean up spreading goo, plus secret levels. Win cookies to level up your pack. Similar to Candy Crush crossed with Best Fiends.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Outfit:wght@500;700&display=swap">
 <style>
@@ -29,6 +29,8 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}button:disabled{o
 #tasks{display:flex;gap:8px;min-height:42px}
 .task{flex:1;display:flex;align-items:center;gap:8px;background:var(--dark);border-radius:14px;padding:4px 10px 4px 6px;font-size:15px;line-height:1.1}.task canvas{width:34px;height:34px;flex:none}.task b{margin-left:auto;font:400 20px "Lilita One",sans-serif;white-space:nowrap}.task.ok{background:#1f9d57}
 .plan{display:grid;gap:8px;text-align:left}.plan .room{background:var(--dark);border-radius:18px;padding:10px 14px}.plan h3{font-size:19px;margin-bottom:6px;color:var(--gold)}#card .plan canvas{width:34px;height:34px;margin:0}.plan .task{padding:2px 0;background:none;font-size:16px}
+#tip{position:absolute;left:8px;right:8px;z-index:2;background:#fff6e6;color:var(--dark);border-radius:20px;padding:8px 14px 8px 8px;display:flex;align-items:center;gap:10px;font-size:17px;font-weight:700;line-height:1.2;box-shadow:0 5px 0 #0004;pointer-events:none;animation:in .25s}#tip canvas{width:50px;height:50px;flex:none}
+@keyframes in{from{transform:translateY(20px);opacity:0}}
 #pack{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
 .pal{padding:0;background:var(--dark);border-radius:16px;height:74px;position:relative;overflow:hidden;font-size:14px;line-height:1}
 .pal i{position:absolute;inset:auto 0 0 0;background:var(--c);height:0;transition:height .3s;opacity:.75}
@@ -53,7 +55,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}button:disabled{o
 #card h2{font-size:40px}#card p{margin:0;font-size:17px}#card canvas{width:170px;height:150px;margin:auto}
 .stars{font-size:44px;line-height:1;color:var(--gold);letter-spacing:6px}.stars s{text-decoration:none;color:#ffffff30}
 @media(max-height:640px){.pal{height:62px}.pal canvas{width:44px;height:44px}#play{gap:6px}}
-@media(prefers-reduced-motion:reduce){.pal.ready{animation:none}.pal i,body{transition:none}}
+@media(prefers-reduced-motion:reduce){.pal.ready{animation:none}#tip{animation:none}.pal i,body{transition:none}}
 </style>
 </head>
 <body>
@@ -69,7 +71,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}button:disabled{o
 <main id="play" class="view" hidden>
 <header><button id="quit" aria-label="Back to map">Map</button><div id="where"><b></b><span></span></div><div id="left"><b>0</b>moves</div></header>
 <div id="tasks"></div>
-<div id="stage"><canvas id="game" role="img" aria-label="A monster above a board of icons. Drag an icon to swap it."></canvas></div>
+<div id="stage"><canvas id="game" role="img" aria-label="A monster above a board of icons. Drag an icon to swap it."></canvas><div id="tip" role="status" hidden><canvas></canvas><span></span></div></div>
 <div id="pack"></div>
 </main>
 <canvas id="fx"></canvas>
@@ -81,7 +83,8 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}button:disabled{o
 const $ = (i) => document.getElementById(i), N = Bonk.N, TAU = Math.PI * 2;
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const store = (k, v) => { try { if (v === undefined) return JSON.parse(localStorage.getItem(k)); localStorage.setItem(k, JSON.stringify(v)); } catch (e) { return null; } };
-let save = Object.assign({ top: 1, stars: {}, cookies: 0, lv: [1, 1, 1, 1, 1], quiet: false }, store('bonk-save'));
+let save = Object.assign({ top: 1, stars: {}, cookies: 0, lv: [1, 1, 1, 1, 1], quiet: false, tips: {} }, store('bonk-save'));
+while (save.stars[save.top] && save.top < Bonk.STAGES) save.top++; // more stages may have been added since
 const keep = () => store('bonk-save', save);
 let S = null, busy = false, queued = null, sel = -1, idle = 0, hint = null;
 
@@ -168,6 +171,7 @@ function frame(now) {
   if (S.trap && !S.bonus) { const [x, y] = cxy(S.trap.k), g = 0.5 + Math.sin(clock * 5) * 0.2; cx.fillStyle = `rgba(125,91,255,${g})`; cx.beginPath(); cx.roundRect(px(x) - cell * 0.48, py(y) - cell * 0.48, cell * 0.96, cell * 0.96, 8); cx.fill(); cx.strokeStyle = '#ffd23f'; cx.lineWidth = 3; cx.setLineDash(S.trap.hits ? [9 - S.trap.hits * 2, 3 + S.trap.hits * 2] : []); cx.stroke(); cx.setLineDash([]); }
   if (sel >= 0) { const [x, y] = cxy(sel); cx.strokeStyle = '#fff'; cx.lineWidth = 3; cx.beginPath(); cx.roundRect(px(x) - cell * 0.47, py(y) - cell * 0.47, cell * 0.94, cell * 0.94, 9); cx.stroke(); }
   if (S.tasks.some((q) => q.t === 'eggs') && !S.bonus) { cx.fillStyle = '#ffc92855'; cx.beginPath(); cx.roundRect(6, top + 6 + cell * 6.86, cell * N, cell * 0.14, 3); cx.fill(); }
+  if (!S.bonus) for (const k of S.goo) { const [x, y] = cxy(k); Art.goo(cx, px(x), py(y), cell * 0.98, clock); }
   cx.save(); cx.beginPath(); cx.rect(-20, top, W + 40, H); cx.clip();
   if (!busy && !S.end && now - idle > 5000 && !hint) { const m = Bonk.moves(S).sort((a, b) => b.n - a.n)[0]; hint = m ? [m.a, m.b] : []; }
   look.forEach((v, id) => {
@@ -177,8 +181,13 @@ function frame(now) {
     let wob = 0; if (hint && !busy && hint.some((q) => S.g[q] && S.g[q].id === id)) wob = Math.sin(now / 90) * 2.5;
     if (v.p.c === Bonk.EGG) { cx.save(); cx.translate(px(v.x), py(v.y)); const q = cell * 0.44 * Math.max(0, z); cx.scale(q, q); Art.egg(cx, clock); cx.restore(); }
     else Art.icon(cx, v.p, px(v.x) + wob, py(v.y), cell * 0.39 * Math.max(0, z), clock * 2);
+    if (v.p.l) Art.chain(cx, px(v.x) + wob, py(v.y), cell * 0.94 * Math.max(0, z));
   });
   if (!S.bonus) for (const k of S.ice) { const [x, y] = cxy(k); Art.frost(cx, px(x), py(y), cell * 0.95); }
+  if (tipOn === 'swap' && hint && hint.length && !busy) { // a hand shows the first swap
+    const [a, b] = hint.map(cxy), e = Math.min(1, (clock * 0.8 % 1) * 1.6), q = e * e * (3 - 2 * e), x = px(a[0] + (b[0] - a[0]) * q), y = py(a[1] + (b[1] - a[1]) * q);
+    cx.save(); cx.translate(x, y); cx.rotate(-0.4); cx.beginPath(); cx.roundRect(-8, -4, 16, 34, 8); cx.roundRect(-14, 20, 36, 28, 11); cx.lineWidth = 7; cx.strokeStyle = Art.INK; cx.stroke(); cx.fillStyle = '#fff'; cx.fill(); cx.restore();
+  }
   cx.restore(); cx.restore();
   drawFx(dt);
 }
@@ -203,9 +212,11 @@ const YELL = ['', '', 'Nice!', 'Sweet!', 'Super!', 'Bonkers!', 'BONK STORM!'];
 
 // ---------- playing a turn ----------
 async function play(turn) {
-  busy = true; sel = -1; hint = null; let end = null;
+  busy = true; sel = -1; hint = null; let end = null; if (tipOn) nextTip();
   for (const e of turn) {
     if (e.t === 'swap') { settle(110); tone(300, 420, 0.07, 0.06); await wait(120); }
+    if (e.t === 'stuck') { const v = look.get(S.g[e.k].id); tone(900, 700, 0.06, 0.06, 'square'); tone(700, 900, 0.06, 0.05, 'square', 0.07); for (const d of [0.12, -0.12, 0.08, 0]) { v.x1 = e.k % N + d; v.x0 = v.x; v.t0 = performance.now(); v.ms = 45; await wait(45); } }
+    if (e.t === 'creep') { const [x, y] = cxy(e.k); puff(px(x), py(y), 8, 90, 20, '#c8f03c'); tone(220, 90, 0.2, 0.1); say('Goo!', px(x), py(y), 22, '#c8f03c'); hud(); await wait(160); }
     if (e.t === 'nope') { settle(110); tone(150, 90, 0.12, 0.1); await wait(120); }
     if (e.t === 'pop') {
       const now = performance.now(), n = e.popped.length, sum = [0, 0, 0, 0, 0], seen = S.tasks.map((q) => q.got);
@@ -227,6 +238,8 @@ async function play(turn) {
         if (e.dmg) biters.forEach(([, c], i) => shots.push({ x: mx, y: my, tx: mon.x + (i - 1) * 16, ty: mon.y, bend: (Math.random() - 0.5) * 190, r: 21, c, k: -i * 0.22, hit: () => { bonk(part / biters.length + 0.08); if (!i) say('-' + e.dmg, mon.x + (Math.random() - 0.5) * 60, mon.y - mon.r * 0.5, 30 + Math.min(26, e.dmg * 0.5)); } }));
         else boing(0.2);
       }
+      if (e.made.length) tip('special');
+      if (e.popped.some(({ p }) => p.l)) { tone(1200, 1800, 0.1, 0.07, 'square'); say('Free!', mx, my - 24, 26, '#7dffb0'); }
       if (e.crack) { tone(700, 200, 0.18, 0.12, 'square'); say(['', 'Crack!', 'Crrrack!', 'It opens!'][S.trap.hits], px(S.trap.k % N), py(cxy(S.trap.k)[1]), 24, '#c9b8ff'); }
       e.thawed.forEach((k) => { const [x, y] = cxy(k); puff(px(x), py(y), 7, 150, 40, '#c9f4ff'); }); if (e.thawed.length) tone(1500, 2300, 0.12, 0.05, 'triangle');
       S.tasks.forEach((q, i) => { if (q.got >= q.n && seen[i] < q.n) cheer(q); });
@@ -239,7 +252,7 @@ async function play(turn) {
     if (e.t === 'morph') { S.g.forEach((p) => { const v = look.get(p.id); if (v) v.p = p; }); tone(400, 1200, 0.25, 0.08, 'triangle'); await wait(330); }
     if (e.t === 'moves') { say('+3 moves', W / 2, top + 100, 40, '#52dd4b', 1.1); tone(400, 900, 0.3, 0.12); hud(); await wait(250); }
     if (e.t === 'dead') { await wait(260); await burst(e.last); }
-    if (e.t === 'room') { paintRoom(); mon.gone = false; mon.fly = 0; mon.in = 1; mon.hp = 1; hud(); say(S.room === 2 ? 'Boss!' : 'Room 2', W / 2, top * 0.5, 46, '#ffc928', 1.2); await wait(420); boing(0.3); if (S.trap) say('Match on the glowing tile', W / 2, top + 34, 22, '#c9b8ff', 2.2); }
+    if (e.t === 'room') { paintRoom(); mon.gone = false; mon.fly = 0; mon.in = 1; mon.hp = 1; hud(); say(S.room === 2 ? 'Boss!' : 'Room 2', W / 2, top + 70, 46, '#ffc928', 1.2); await wait(420); boing(0.3); roomTips(); }
     if (e.t === 'down' || e.t === 'up') {
       await wait(200); look.forEach((v) => { v.x0 = v.x; v.y0 = v.y; v.x1 = v.x; v.y1 = v.y + N + 1; v.fall = true; v.t0 = performance.now(); v.ms = 330; }); tone(e.t === 'down' ? 700 : 200, e.t === 'down' ? 80 : 900, 0.45, 0.16); await wait(340);
       look.clear(); paintRoom(); settle(1); hud(); say(e.t === 'down' ? 'Secret level!' : 'Back up!', W / 2, top + 80, 42, '#ffc928', 1.4); if (e.t === 'down') say('4 free moves. Grab cookies!', W / 2, top + 115, 23, '#fff', 1.7); await wait(400);
@@ -247,10 +260,31 @@ async function play(turn) {
     if (e.t === 'shuffle') { look.clear(); settle(1); say('Shuffled', W / 2, top + 100, 34); await wait(300); }
     if (e.t === 'lose') end = 'lose'; if (S.end === 'win') end = 'win';
   }
-  hud(); busy = false; idle = performance.now();
+  hud(); busy = false; idle = performance.now(); if (!S.end && S.charge.some((c) => c >= Bonk.CHARGE)) tip('power');
   if (end) { queued = null; if (end === 'win') cash(); await wait(500); sheet(); return; }
   if (queued) { const q = queued; queued = null; q(); }
 }
+// ---------- tips: each one shows once, the first time it matters ----------
+const TIPS = {
+  swap: [0, 'Drag an icon to swap it. Line up three the same!'],
+  collect: [0, 'Match the icon shown up top to finish the mission.'],
+  ice: [1, 'Match icons that are inside the ice to break it.'],
+  eggs: [3, 'Clear the icons under the egg so it drops to the floor.'],
+  make: [2, 'Line up four or more to finish this mission.'],
+  chains: [2, "Chained icons can't move. Match them to set them free."],
+  goo: [3, 'Match on top of the goo. It spreads on any turn you miss it!'],
+  special: [4, 'You made a special! Tap it, or swap it, to set it off.'],
+  power: [1, 'One of us is ready! Tap the bouncing face down below.'],
+  trap: [4, 'Match on the glowing tile three times. Something is under it.'],
+};
+let tipQueue = [], tipOn = null;
+function tip(id) { if (save.tips[id] || tipOn === id || tipQueue.includes(id)) return; tipQueue.push(id); if (!tipOn) nextTip(); }
+function nextTip() {
+  tipOn = tipQueue.shift() || null; const el = $('tip'); el.hidden = !tipOn; if (!tipOn) return;
+  const [who, text] = TIPS[tipOn]; save.tips[tipOn] = 1; keep(); el.lastChild.textContent = text; el.style.bottom = W + 8 + 'px';
+  art(el.firstChild, 50, 50, (c) => { c.translate(25, 27); c.scale(18, 18); Art.pal(c, who, 0.4); }); el.style.animation = 'none'; el.offsetWidth; el.style.animation = '';
+}
+const roomTips = () => { if (S.trap) tip('trap'); S.tasks.forEach((q) => tip(q.t)); };
 const cheer = (q) => { say('Mission done!', W / 2, top + 100, 36, '#7dffb0', 1.3); [0, 4, 7, 12].forEach((n, i) => tone(523 * 2 ** (n / 12), 523 * 2 ** (n / 12), 0.2, 0.09, 'triangle', i * 0.07)); };
 async function burst(last) {
   const big = last ? 1.6 : 1; mon.hurt = 1; tone(300, 1200, 0.5, 0.12, 'triangle'); await wait(160);
@@ -268,7 +302,7 @@ const art = (c, w, h, draw) => { c.width = w * 3; c.height = h * 3; const q = c.
 $('pack').innerHTML = Bonk.PACK.map((p, i) => `<button class="pal" id="pal${i}" style="--c:${Art.COL[i][0]}" aria-label="${p.name}: ${p.power}"><i></i><canvas></canvas><span>${p.name}</span></button>`).join('');
 Bonk.PACK.forEach((p, i) => { art($('pal' + i).querySelector('canvas'), 56, 56, (c) => { c.translate(28, 30); c.scale(19, 19); Art.pal(c, i, 0.4); }); $('pal' + i).onclick = () => { if (!S) return; if (S.charge[i] < Bonk.CHARGE) { say(`${p.power}: ${S.charge[i]} of ${Bonk.CHARGE}`, W / 2, H - 20, 21, '#fff', 1.3); return; } act(() => Bonk.use(S, i)); }; });
 const ICON = ['hearts', 'eyes', 'skulls', 'potions', 'bats'];
-const label = (q) => (q.t === 'collect' ? `Collect ${ICON[q.c]}` : q.t === 'ice' ? 'Break the ice' : q.t === 'eggs' ? `Bring ${q.n > 1 ? 'eggs' : 'the egg'} down` : 'Match 4 or more');
+const label = (q) => (q.t === 'collect' ? `Collect ${ICON[q.c]}` : q.t === 'ice' ? 'Break the ice' : q.t === 'eggs' ? `Bring ${q.n > 1 ? 'eggs' : 'the egg'} down` : q.t === 'chains' ? 'Break the chains' : q.t === 'goo' ? 'Clean up the goo' : 'Match 4 or more');
 function chips(el, tasks, plan) {
   const key = JSON.stringify(tasks); if (el.dataset.k === key) return; el.dataset.k = key;
   el.innerHTML = tasks.map((q) => `<div class="task${!plan && q.got >= q.n ? ' ok' : ''}"><canvas></canvas><span>${label(q)}</span><b>${plan ? q.n : q.got >= q.n ? 'Done' : `${q.got}/${q.n}`}</b></div>`).join('');
@@ -289,9 +323,9 @@ function hud() {
 }
 const paint = (st) => document.documentElement.style.setProperty('--page', Art.ROOMS[Art.world(st)].page);
 function enter(stage, saved) {
-  S = saved || Bonk.fresh(stage, save.lv); look.clear(); bits = []; bigs = []; rings = []; babies = []; shots = []; words = []; queued = null; busy = false; sel = -1; hint = null;
+  S = saved || Bonk.fresh(stage, save.lv); S.goo = S.goo || []; look.clear(); bits = []; bigs = []; rings = []; babies = []; shots = []; words = []; queued = null; busy = false; sel = -1; hint = null;
   mon.gone = false; mon.fly = 0; mon.in = saved ? 0 : 1; mon.hp = S.hp / S.max; paint(S.stage); $('map').hidden = true; $('sheet').hidden = true; $('play').hidden = false;
-  W = 0; layout(); settle(1); hud(); idle = performance.now(); if (S.end) sheet();
+  W = 0; layout(); settle(1); hud(); idle = performance.now(); tipQueue = []; tipOn = null; $('tip').hidden = true; if (S.end) sheet(); else { if (S.stage === 1) { tip('swap'); if (tipOn) idle -= 4600; } roomTips(); }
 }
 function map() {
   S = null; $('play').hidden = true; $('sheet').hidden = true; $('map').hidden = false; words = []; shots = []; paint(save.top);

@@ -10,3 +10,4 @@ Open `bonk-pack/index.html` in a browser to play. There's nothing to install or 
 | `art.js` | Every picture, drawn in code: icons, the pack, monsters, worlds |
 | `index.html` | The screens, animation, sound and touch controls |
 | `bots.js` | Bots that play every stage to check the difficulty: `node bonk-pack/bots.js` |
+| `test.js` | Plays thousands of random turns looking for dead ends and stuck stages: `node bonk-pack/test.js` |

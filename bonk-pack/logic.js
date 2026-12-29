@@ -1,9 +1,9 @@
 // Bonk Pack: the rules, with no drawing. Turns are generators so the page can animate each step
 // and the test bots can run flat out.
 const Bonk = (() => {
-  const N = 7, STAGES = 15, ROOMS = 3;
+  const N = 7, STAGES = 25, ROOMS = 3;
   // Difficulty knobs, tuned with bots.
-  const T = { hp: 70, grow: 1.12, room: [0.75, 1, 1.45], first: 12, more: 9, extra: 0 };
+  const T = { hp: 70, grow: 1.08, room: [0.75, 1, 1.45], first: 12, more: 9, extra: 0 };
   const EGG = -2; // rides along until it reaches the floor; never matches, never bursts
   const xy = (k) => [k % N, Math.floor(k / N)], at = (x, y) => y * N + x, on = (x, y) => x >= 0 && y >= 0 && x < N && y < N;
   const rnd = (n) => Math.floor(Math.random() * n);
@@ -12,23 +12,36 @@ const Bonk = (() => {
   const roomHp = (stage, room) => Math.round(T.hp * T.grow ** (stage - 1) * T.room[room] * (stage <= 2 ? 1.25 : 1));
   // Every room has a monster to bonk and one or two missions to finish while you do it. They're fixed
   // per stage, so trying again is the same puzzle.
-  const KINDS = ['collect', 'ice', 'eggs', 'make'];
+  // Worlds 4 and 5 bring in chains and goo.
+  const KINDS = ['collect', 'ice', 'eggs', 'make'], LATE = ['chains', 'ice', 'goo', 'make', 'eggs', 'collect'];
   function missions(stage, room) {
-    const w = stage + room, two = stage > 3 && (room === 2 || (stage > 8 && room === 1));
+    const late = stage > 15, list = late ? LATE : KINDS, w = late ? 8 + (stage - 15) * 0.6 + room : stage + room, two = stage > 3 && (room === 2 || (stage > 8 && room === 1));
     return Array.from({ length: two ? 2 : 1 }, (_, i) => {
-      const t = KINDS[(stage - 1 + room + i * 2) % 4], h = i ? 0.6 : 1;
+      const t = list[(stage - 1 + room + i * (late ? 3 : 2) + (late ? 3 : 0)) % list.length], h = i ? 0.6 : 1;
       if (t === 'collect') return { t, c: (stage * 2 + room) % (stage <= 2 ? 4 : 5), n: Math.round((10 + w * 0.8 + T.extra) * h), got: 0 };
       if (t === 'ice') return { t, n: Math.round((7 + w * 0.7 + T.extra) * h), got: 0 };
       if (t === 'eggs') return { t, n: Math.max(1, Math.round((w < 6 ? 1 : w < 12 ? 2 : 3) * h)), got: 0 };
+      if (t === 'chains') return { t, n: Math.round((4 + w * 0.35) * h), got: 0 };
+      if (t === 'goo') return { t, n: i ? 3 : 5, got: 0 };
       return { t, n: Math.max(1, Math.round((2 + w / 6) * h)), got: 0 };
     });
   }
   function setRoom(S) {
-    S.hp = S.max = roomHp(S.stage, S.room); S.tasks = missions(S.stage, S.room); S.ice = [];
+    S.hp = S.max = roomHp(S.stage, S.room); S.tasks = missions(S.stage, S.room); S.ice = []; S.goo = []; S.g.forEach((p) => { delete p.l; });
     const ice = S.tasks.find((q) => q.t === 'ice'), eggs = S.tasks.find((q) => q.t === 'eggs');
     // Ice sits in a neat patch in the middle of the board.
     if (ice) S.ice = Array.from({ length: N * N }, (_, k) => k).sort((a, b) => far(a) - far(b)).slice(0, ice.n);
     if (eggs) putEggs(S, eggs.n);
+    const chains = S.tasks.find((q) => q.t === 'chains'), goo = S.tasks.find((q) => q.t === 'goo');
+    if (chains) chains.n -= lock(S, chains.n);
+    if (!moves(S).length) deal(S); // an egg can land on the last possible swap
+    if (goo) S.goo = [at(0, N - 1), at(N - 1, N - 1), at(1, N - 1), at(N - 2, N - 1), at(0, N - 2)].slice(0, goo.n);
+  }
+  // Chained icons can't be swapped, but matching them breaks them free.
+  function lock(S, n) {
+    const free = S.g.map((p, k) => k).filter((k) => S.g[k].c >= 0 && !S.g[k].s && k >= N).sort(() => Math.random() - 0.5);
+    for (const k of free) { if (!n) break; S.g[k].l = 1; if (moves(S).length > 3) n--; else delete S.g[k].l; }
+    return n; // how many wouldn't fit
   }
   const far = (k) => Math.hypot(k % N - 3, Math.floor(k / N) - 3) + ((k * 7) % 5) * 0.01;
   function putEggs(S, n) { [3, 1, 5].slice(0, n).forEach((x) => { S.g[at(x, 1)] = gem(S, EGG); }); }
@@ -46,6 +59,7 @@ const Bonk = (() => {
         S.g.push(p);
       }
       if (eggsLeft(S)) putEggs(S, eggsLeft(S));
+      const ch = !S.bonus && S.tasks && S.tasks.find((q) => q.t === 'chains'); if (ch && ch.got < ch.n) ch.n -= lock(S, ch.n - ch.got);
     } while (!moves(S).length);
   }
   function fresh(stage, lv) {
@@ -77,7 +91,7 @@ const Bonk = (() => {
   function moves(S) {
     const out = [];
     for (let k = 0; k < N * N; k++) for (const b of [k % N < N - 1 ? k + 1 : -1, k + N < N * N ? k + N : -1]) {
-      if (b < 0) continue;
+      if (b < 0 || S.g[k].l || S.g[b].l) continue;
       const hot = (S.g[k].s ? 8 : 0) + (S.g[b].s ? 8 : 0);
       const n = matches(swapped(S.g, k, b)).reduce((t, m) => t + m.cells.length + (m.len > 3 || (m.h && m.v) ? 3 : 0), 0);
       if (hot || n) out.push({ a: k, b, n: n + hot });
@@ -123,6 +137,10 @@ const Bonk = (() => {
     const thawed = S.bonus ? [] : S.ice.filter((k) => gone.has(k));
     if (thawed.length) { S.ice = S.ice.filter((k) => !gone.has(k)); score(S, (q) => q.t === 'ice', thawed.length); }
     popped.forEach(({ p }) => score(S, (q) => q.t === 'collect' && q.c === p.c, 1));
+    if (!S.bonus) {
+      score(S, (q) => q.t === 'chains', popped.filter(({ p }) => p.l).length);
+      const mopped = S.goo.filter((k) => gone.has(k)); if (mopped.length) { S.goo = S.goo.filter((k) => !gone.has(k)); S.mopped = true; score(S, (q) => q.t === 'goo', mopped.length); }
+    }
     if (made.length) score(S, (q) => q.t === 'make', made.length);
     yield { t: 'pop', popped, fired, made, chain, dmg, crack, thawed };
     yield* drop(S);
@@ -153,7 +171,16 @@ const Bonk = (() => {
     }
     yield* finish(S);
   }
+  // Goo creeps into one more square on any turn that doesn't clean some up.
+  function* creep(S) {
+    if (S.bonus || !S.goo.length || S.mopped) { S.mopped = false; return; }
+    const next = S.goo.flatMap((k) => { const [x, y] = xy(k); return [[x + 1, y], [x - 1, y], [x, y - 1], [x, y + 1]].filter(([u, v]) => on(u, v)).map(([u, v]) => at(u, v)); }).filter((k) => !S.goo.includes(k));
+    if (!next.length || S.goo.length > 13) return;
+    const k = next[rnd(next.length)]; S.goo.push(k); S.tasks.find((q) => q.t === 'goo').n++;
+    yield { t: 'creep', k };
+  }
   function* finish(S) {
+    if (S.turn) { S.turn = false; if (!done(S)) yield* creep(S); }
     if (S.bonus) {
       if (S.bonus.left <= 0) { S.g = S.bonus.g; S.bonus = null; S.trap = null; yield { t: 'up' }; }
     } else if (done(S)) {
@@ -167,9 +194,10 @@ const Bonk = (() => {
     } else if (S.left <= 0) { S.end = 'lose'; yield { t: 'lose' }; return; }
     if (!moves(S).length) { deal(S); yield { t: 'shuffle' }; }
   }
-  const spend = (S) => { if (S.bonus) S.bonus.left--; else S.left--; };
+  const spend = (S) => { if (S.bonus) S.bonus.left--; else { S.left--; S.turn = true; S.mopped = false; } };
 
   function* swap(S, a, b) {
+    if (S.g[a].l || S.g[b].l) { yield { t: 'stuck', k: S.g[a].l ? a : b }; return; }
     S.g = swapped(S.g, a, b);
     yield { t: 'swap', a, b };
     const p = S.g[b], q = S.g[a]; // p is the one you dragged, now at b
@@ -208,7 +236,7 @@ const Bonk = (() => {
     if (S.charge[h] < CHARGE || S.end) return;
     S.charge[h] = 0;
     yield { t: 'power', h };
-    const some = (n) => S.g.map((p, k) => k).filter((k) => !S.g[k].s && S.g[k].c !== EGG).sort(() => Math.random() - 0.5).slice(0, n);
+    const some = (n) => S.g.map((p, k) => k).filter((k) => !S.g[k].s && !S.g[k].l && S.g[k].c !== EGG).sort(() => Math.random() - 0.5).slice(0, n);
     if (h === 0) { const dmg = Math.round(16 * power(S.lv[0])); if (S.bonus) S.loot = Math.min(LOOT, S.loot + 10); else S.hp = Math.max(0, S.hp - dmg); yield { t: 'bonk', dmg }; yield* finish(S); }
     if (h === 1) { some(8).forEach((k) => { S.g[k] = { ...S.g[k], c: 1 }; }); yield { t: 'morph' }; yield* cascade(S, 0); }
     if (h === 3) { S.left += 3; yield { t: 'moves' }; }
