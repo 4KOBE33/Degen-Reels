@@ -46,7 +46,7 @@ class N:
     def radius(s):
         x = s.xyz(s.co); return s.math('SQRT', s.math('ADD', s.math('MULTIPLY', x[1], x[1]), s.math('POWER', s.math('ABSOLUTE', s.math('SUBTRACT', x[2], Z)), 2))), x[0]
 
-def worn(name, paint, bare=(.36, .345, .32), chips=.5, rough=(.38, .74), frost=1., metallic=0., grime=1., scale=1.):
+def worn(name, paint, bare=(.36, .345, .32), chips=.5, rough=(.38, .74), frost=1., metallic=0., grime=1., scale=1., primer=1.):
     """Painted or raw metal: irregular chip clusters, directional scratches, grime in seams, rime on upward faces away from the hot barrel."""
     m = N(name); b = m.b
     big, mid, fine = m.noise(2.3 * scale, 4), m.noise(9 * scale, 8, rough=.7), m.noise(60, 4)
@@ -54,16 +54,24 @@ def worn(name, paint, bare=(.36, .345, .32), chips=.5, rough=(.38, .74), frost=1
     chip = m.math('MULTIPLY', m.edges(), m.ramp(mid, .44, .52)); chip = m.math('MULTIPLY', chip, m.math('ADD', m.math('MULTIPLY', where, .9), .12))
     flake = m.math('MULTIPLY', m.ramp(mid, .665 - .06 * chips, .68 - .06 * chips), where)
     scr = m.math('MULTIPLY', m.ramp(m.noise(6, 3, (.5, 9, 14)), .70, .73), m.ramp(big, .42, .55))
+    spots = m.noise(4.2 * scale, 5, rough=.62); lo = .655 - .05 * chips
+    flake = m.math('MAXIMUM', flake, m.math('MULTIPLY', m.ramp(spots, lo, lo + .008), m.ramp(big, .40, .46)))
+    ring = m.math('MULTIPLY', m.ramp(spots, lo - .022, lo - .014), m.ramp(big, .40, .46))
     bareamt = m.math('ADD', m.math('ADD', chip, m.math('MULTIPLY', flake, chips)), m.math('MULTIPLY', scr, .35), True)
     tone = m.mix(m.noise(5 * scale), tuple(c * .72 for c in paint), tuple(min(c * 1.35, 1) for c in paint))
     dirt = m.math('MULTIPLY', m.recess(), .85 * grime)
-    col = m.mix(dirt, m.mix(bareamt, tone, bare), (.020, .015, .011))
+    col = m.mix(dirt, m.mix(bareamt, m.mix(m.math('MULTIPLY', ring, primer), tone, (.13, .062, .035)), bare), (.020, .015, .011))
+    streak = m.math('MULTIPLY', m.math('MULTIPLY', m.ramp(m.noise(8, 4, (1, 1, .07)), .56, .70), m.ramp(big, .40, .60)), .6 * grime)
+    px = m.xyz(m.co)[0]; soot = m.math('MULTIPLY', m.math('MULTIPLY', m.ramp(px, 1.0, 1.7), m.ramp(px, 3.6, 3.0)), m.ramp(mid, .25, .65, .4, .85))
+    col = m.mix(m.math('MAXIMUM', streak, m.math('MULTIPLY', soot, .7 * grime), True), col, (.009, .008, .007))
     ro = m.math('ADD', m.ramp(mid, .3, .7, *rough), m.math('MULTIPLY', dirt, .25), True)
     ro = m.math('SUBTRACT', ro, m.math('MULTIPLY', bareamt, .10), True)
     x = m.xyz(m.co)[0]; up = m.xyz(m.geo.outputs['Normal'])[2]
-    cold = m.math('MAXIMUM', m.ramp(x, FIN0 - .25, FIN0 - .75), m.ramp(x, FIN1 + .30, FIN1 + .75))
-    fr = m.math('MULTIPLY', m.math('MULTIPLY', m.ramp(up, .45, 1.0), m.ramp(m.noise(8, 10, rough=.8), .50, .66)), m.math('MULTIPLY', cold, .72 * frost))
-    m.put(b.inputs['Base Color'], m.mix(fr, col, (.70, .77, .84)))
+    cold = m.math('MAXIMUM', m.ramp(x, FIN0 - .75, FIN0 - 1.15), m.ramp(x, FIN1 + .30, FIN1 + .75))
+    fr = m.math('MULTIPLY', m.math('MULTIPLY', m.ramp(up, .55, 1.0), m.ramp(m.noise(5, 12, rough=.82), .47, .72)), m.math('MULTIPLY', cold, .72 * frost))
+    m.put(b.inputs['Base Color'], m.mix(fr, col, (.80, .87, .94)))
+    wet = m.math('MULTIPLY', m.math('MULTIPLY', m.ramp(x, .70, .95), m.ramp(x, 1.62, 1.45)), m.math('MULTIPLY', m.ramp(up, .2, .8), m.ramp(mid, .42, .52)))
+    ro = m.math('SUBTRACT', ro, m.math('MULTIPLY', wet, .42), True)
     m.put(b.inputs['Roughness'], m.math('ADD', ro, m.math('MULTIPLY', fr, .4), True))
     m.put(b.inputs['Metallic'], m.math('MULTIPLY', m.math('MAXIMUM', bareamt, metallic), m.math('SUBTRACT', 1, m.math('MAXIMUM', fr, dirt)), True))
     m.bump(m.math('ADD', m.math('MULTIPLY', fine, .35), m.math('SUBTRACT', m.math('MULTIPLY', fr, .8), m.math('MULTIPLY', bareamt, .5))), .22, .012)
@@ -74,21 +82,21 @@ def fin_material(HEAT):
     m = N('FinSteel'); r, x = m.radius(); mid = m.noise(11, 8, rough=.7)
     along = m.ramp(x, FIN0 - .3, FIN1 + .1, .45, 1.)
     reach = m.math('MULTIPLY', along, HEAT)
-    t = m.math('ADD', m.ramp(r, .085, .225), m.math('MULTIPLY', m.math('SUBTRACT', mid, .5), .35))
+    t = m.math('ADD', m.ramp(r, .085, .225), m.math('MULTIPLY', m.math('SUBTRACT', mid, .5), .75))
     g = m.math('SUBTRACT', m.math('MULTIPLY', reach, .98), t, True)
     stain = m.mix(m.ramp(t, .05, .40), (.10, .13, .26), (.34, .21, .10)); base = m.mix(m.ramp(t, .30, .75), stain, (.13, .125, .12))
     m.put(m.b.inputs['Base Color'], m.mix(m.math('MULTIPLY', m.edges(.02), m.ramp(mid, .45, .55)), base, (.40, .38, .35)))
     m.b.inputs['Metallic'].default_value = 1; m.put(m.b.inputs['Roughness'], m.ramp(mid, .3, .7, .34, .62))
-    m.put(m.b.inputs['Emission Color'], m.mix(m.ramp(g, .05, .85), (1, .018, .0015), (1, .26, .035)))
-    m.put(m.b.inputs['Emission Strength'], m.math('MULTIPLY', m.math('POWER', g, 1.5), 5.5)); m.bump(mid, .25, .01); return m.m
+    m.put(m.b.inputs['Emission Color'], m.mix(m.ramp(g, .05, .85), (1, .035, .0), (1, .34, .012)))
+    m.put(m.b.inputs['Emission Strength'], m.math('MULTIPLY', m.math('POWER', g, 1.3), 2.5)); m.bump(mid, .25, .01); return m.m
 
 def core_material(HEAT):
     m = N('BarrelCore'); _, x = m.radius(); scale = m.noise(8, 9, (.8, 2, 2), .72)
     hot = m.math('MULTIPLY', m.ramp(x, FIN0 - .2, FIN1, .5, 1.), HEAT ** 1.4)
     m.put(m.b.inputs['Base Color'], m.mix(m.ramp(scale, .4, .6), (.05, .045, .045), (.16, .13, .12)))
     m.b.inputs['Metallic'].default_value = .8; m.b.inputs['Roughness'].default_value = .55
-    m.put(m.b.inputs['Emission Color'], m.mix(m.ramp(scale, .42, .62), (1, .03, .002), (1, .20, .022)))
-    m.put(m.b.inputs['Emission Strength'], m.math('MULTIPLY', m.ramp(scale, .30, .66, .2, 2.6), hot)); return m.m
+    m.put(m.b.inputs['Emission Color'], m.mix(m.ramp(scale, .42, .62), (1, .05, .0), (1, .30, .012)))
+    m.put(m.b.inputs['Emission Strength'], m.math('MULTIPLY', m.ramp(scale, .30, .66, .10, 1.7), hot)); return m.m
 
 def wood_material():
     m = N('GripWood'); g = m.noise(5, 8, (5, 5, .8), .65); f = m.noise(26, 5, (4, 4, .35)); hand = m.ramp(m.noise(1.9, 2), .42, .60)
@@ -99,7 +107,7 @@ def wood_material():
 
 def cord_material():
     m = N('Cord'); x = m.xyz(m.co); w = m.n.new('ShaderNodeTexWave'); w.inputs['Scale'].default_value = 14; w.bands_direction = 'DIAGONAL'; m.l.new(m.co, w.inputs[0])
-    strand = w.outputs[1]; dirt = m.noise(5, 8, rough=.7); scorch = m.math('MULTIPLY', m.ramp(x[2], .27, .34), m.ramp(dirt, .3, .6))
+    strand = w.outputs[1]; dirt = m.noise(5, 8, rough=.7); scorch = m.math('MULTIPLY', m.ramp(x[2], .25, .30), m.ramp(dirt, .15, .45))
     col = m.mix(m.ramp(dirt, .35, .65), (.165, .135, .092), (.070, .052, .034)); m.put(m.b.inputs['Base Color'], m.mix(scorch, col, (.012, .009, .007)))
     m.b.inputs['Roughness'].default_value = .95; m.bump(strand, .7, .012); return m.m
 
@@ -107,8 +115,8 @@ def plume_material(name, color, strength, length):
     """Soft hot gas: bright where you look through the middle, fading at the edges and the tip, broken up by noise."""
     m = N(name); x = m.xyz(m.co); lw = m.n.new('ShaderNodeLayerWeight'); lw.inputs[0].default_value = .5
     core = m.math('POWER', m.math('SUBTRACT', 1, lw.outputs['Facing']), 2.2); fade = m.math('MULTIPLY', m.ramp(x[0], 4.42 + length, 4.45), m.ramp(m.noise(6, 6, (.7, 3, 3), .7), .36, .62))
-    a = m.math('MULTIPLY', core, fade); em = m.n.new('ShaderNodeEmission'); em.inputs[0].default_value = (*color, 1); m.put(em.inputs[1], strength)
-    tr = m.n.new('ShaderNodeBsdfTransparent'); mx = m.n.new('ShaderNodeMixShader'); m.l.new(a, mx.inputs[0]); m.l.new(tr.outputs[0], mx.inputs[1]); m.l.new(em.outputs[0], mx.inputs[2]); m.l.new(mx.outputs[0], m.out.inputs[0]); return m.m
+    a = m.math('MULTIPLY', m.math('MULTIPLY', core, fade), strength); em = m.n.new('ShaderNodeEmission'); em.inputs[0].default_value = (*color, 1); m.put(em.inputs[1], a)
+    tr = m.n.new('ShaderNodeBsdfTransparent'); mx = m.n.new('ShaderNodeAddShader'); m.l.new(tr.outputs[0], mx.inputs[0]); m.l.new(em.outputs[0], mx.inputs[1]); m.l.new(mx.outputs[0], m.out.inputs[0]); return m.m
 
 # ---------- extra shapes ----------
 def loft(name, rings, mat, bevel=0, seg=3):
@@ -133,8 +141,10 @@ def screw(x, y, z, r, head, slot, turn=None):
 
 def build(HEAT=0, fire=0, seed=4, **place):
     random.seed(seed); gun = group('Blaster', **place)
-    PAINT = worn('BlackPaint', (.017, .0172, .018), chips=.6)
-    FRAME = worn('FrameGrey', (.050, .053, .052), chips=.4, rough=(.42, .72))
+    PAINT = worn('BlackPaint', (.019, .0215, .026), chips=.75)
+    FRAME = worn('OiledSteel', (.060, .056, .050), chips=.35, rough=(.28, .50), metallic=.92, primer=0)
+    PARK = worn('Parkerized', (.050, .058, .040), chips=.5, rough=(.55, .8), primer=0)
+    SNOW = N('PackedSnow'); SNOW.b.inputs['Base Color'].default_value = (.86, .91, .97, 1); SNOW.b.inputs['Roughness'].default_value = .85; SNOW.b.inputs['Subsurface Weight'].default_value = .6; SNOW.b.inputs['Subsurface Radius'].default_value = (.03, .04, .05); SNOW.bump(SNOW.noise(55, 8, rough=.8), .6, .012); SNOW = SNOW.m
     STEEL = worn('RawSteel', (.20, .195, .185), chips=.3, metallic=.95, rough=(.32, .6))
     BRASS = worn('TarnishedBrass', (.17, .105, .040), bare=(.42, .28, .12), chips=.25, metallic=.9, rough=(.42, .64))
     OCHRE = worn('OchreStripe', (.42, .19, .035), bare=(.05, .05, .052), chips=1., frost=.3)
@@ -201,7 +211,7 @@ def build(HEAT=0, fire=0, seed=4, **place):
     for j in range(7):
         dx = random.uniform(-.05, .05); L = random.uniform(.10, .26) if j else .34; wire('CordTail', [(2.90, -.07, .22), (2.92, -.09, .14), (2.91 + dx * .4, -.08, .14 - L * .5), (2.93 + dx, -.075 + dx * .5, .14 - L)], .010 if not j else .0035, CORD)
     # ---- short boxy sight, set off to the left on one long saddle ----
-    sy = .045
+    sy = .045; sg = group('Sight', loc=(0, -.095, .70 * .22), under=gun); sg.scale = (1, 1, .78)
     prism('Saddle', [(-.44, [(sy - .075, .70), (sy + .075, .70), (sy + .05, .80), (sy - .05, .80)]), (.36, [(sy - .075, .70), (sy + .075, .70), (sy + .05, .80), (sy - .05, .80)])], FRAME, .010)
     sec = lambda h, w=.095, b=.79: [(sy - w, b + .03), (sy - w, h - .05), (sy - w + .05, h), (sy + w - .02, h), (sy + w, h - .02), (sy + w, b + .03), (sy + w - .03, b), (sy - w + .03, b)]
     sight = prism('SightBox', [(-.42, sec(.945, .075)), (-.30, sec(.985)), (.20, sec(1.01, .10)), (.42, sec(1.03, .105))], PAINT, .012)
@@ -212,6 +222,23 @@ def build(HEAT=0, fire=0, seed=4, **place):
     tube('RangeKnob', (.02, sy + .09, .90), (.02, sy + .165, .90), .052, STEEL, 14, bevel=.008); tube('KnobCap', (.02, sy + .16, .90), (.02, sy + .175, .90), .034, PAINT, 20, bevel=.005)
     wire('SightCable', [(-.20, sy - .085, .85), (-.24, sy - .16, .84), (-.30, sy - .20, .74), (-.34, sy - .215, .60)], .011, BLACK)
     for x in (-.36, .28): screw(x, sy + .068, .745, .018, STEEL, BLACK)
+    RET = glow('Reticle', (.25, 1, .62), 3.0); GLZ = metal('CoatedGlass', (.10, .16, .30), .10, wearamt=0, metallic=.85)
+    plate('RearGlass', [(-.405, .853), (-.395, .853), (-.395, .923), (-.405, .923)], sy - .043, sy + .043, GLZ, 0); q = Vector((-.409, sy, .888))
+    for k in (1, -1): wire('Reticle', [q + Vector((0, .024 * k, -.014)), q + Vector((0, .006 * k, .002))], .0016, RET, False); wire('Reticle', [q + Vector((0, .034 * k, -.018)), q + Vector((0, .034 * k, .014)), q + Vector((0, .026 * k, .022))], .0011, RET, False)
+    tube('ReticleDot', q + Vector((0, 0, .008)), q + Vector((-.002, 0, .008)), .0028, RET, 12, bevel=0); kit.parent = gun
+    # ---- packed snow with real thickness, gone near the hot barrel ----
+    def snowbank(x0, x1, y, z, w, h, sd):
+        rs = []; m = max(8, int((x1 - x0) * 40))
+        for k in range(m + 1):
+            t = k / m; e = max(.02, math.sin(math.pi * t)) ** .35; x = x0 + (x1 - x0) * t; ring = []
+            for j in range(18):
+                a = 2 * math.pi * j / 18; q = 1 + .75 * mnoise.noise(Vector((x * 11, math.cos(a) * 1.1 + sd, math.sin(a) * 1.1))) + .35 * mnoise.noise(Vector((x * 33, math.cos(a) * 3, sd))); ring.append((x, y + w * e * q * math.cos(a), z + h * e * q * max(math.sin(a), -.3)))
+            rs.append(ring)
+        loft('Snow', rs, SNOW, 0)
+    for a in ((-.96, -.50, .074, .704, .022, .024, 1), (-.92, -.62, -.075, .702, .020, .020, 2), (-.52, -.455, -.02, .745, .055, .032, 3), (-.38, .02, .035, .706, .020, .030, 4), (.10, .40, -.135, .700, .016, .022, 9), (.21, .28, .30, .495, .035, .014, 5), (.70, .78, .30, .495, .035, .014, 6), (.36, .60, .295, .488, .030, .012, 10), (-1.0, -.45, .150, .243, .022, .012, 7), (-.30, .25, .150, .243, .018, .011, 8), (-.95, -.30, -.150, .243, .020, .012, 11), (.05, .40, -.235, .568, .018, .010, 12), (4.02, 4.30, .0, .650, .040, .016, 13), (-2.55, -2.05, 0, .150, .024, .018, 14)): snowbank(*a)
+    # Panel seam and stamped serial plate on the plain right side
+    plate('PanelSeam', [(.72, .27), (.72, .56), (.728, .56), (.728, .27)], -.1835, -.150, BLACK, 0); plate('PanelSeam2', [(.728, .46), (1.36, .44), (1.36, .448), (.728, .468)], -.1800, -.140, BLACK, 0)
+    plate('SerialPlate', [(.84, .335), (.84, .405), (1.10, .40), (1.10, .335)], -.1785, -.150, STEEL, .003); text('KR4-0817 SKARN', (.86, -.1790, .358), .029, BLACK, -1)
     # ---- gas canister on the left ----
     by, bz = .300, .40
     tube('Bottle', (.12, by, bz), (.86, by, bz), .092, FRAME, 40, bevel=.038); tube('BottleNeck', (.85, by, bz), (.96, by, bz), .036, STEEL, 20); tube('BottleValve', (.94, by, bz), (1.02, by, bz), .052, BRASS, 7, bevel=.008)
@@ -231,20 +258,21 @@ def build(HEAT=0, fire=0, seed=4, **place):
             s = 1 + d / max(math.hypot(gx, gy), .01); ring.append((cx + gx * s + .05 * ca * (1 - t) ** 4, gy * s, cz - .27 * gx * s * (1 - t * .5)))
         rings.append(ring)
     g = loft('Grip', rings, WOOD, 0); sm = g.modifiers.new('sub', 'SUBSURF'); sm.levels = 0; sm.render_levels = 1
-    both('GripStrap', [(-.80, .05), (-.76, .05), (-.86, -.27), (-.90, -.26)], .098, .1255, STEEL, .005); screw(-.79, .1245, -.01, .020, STEEL, BLACK); screw(-.79, -.1245, -.01, .020, STEEL, BLACK)
+    for px, pz in ((-.80, -.06), (-.93, -.56)):
+        for k in (1, -1): tube('GripWasher', (px, .06 * k, pz), (px, .119 * k, pz), .034, STEEL, 28, bevel=.006); screw(px, .117 * k, pz, .022, STEEL, BLACK)
     loft('GripHeel', [[(-.985 + a * (.215 + d) * math.cos(j * math.pi / 14), (.128 + d) * math.sin(j * math.pi / 14), z - .06 * math.cos(j * math.pi / 14)) for j in range(28)] for z, d, a in ((-.745, 0, 1), (-.80, .008, 1), (-.83, -.02, 1))], STEEL, .006)
     wire('TriggerGuard', [(-.50, 0, .05), (-.52, 0, -.12), (-.42, 0, -.215), (-.18, 0, -.215), (-.02, 0, -.12), (.03, 0, .05)], .019, STEEL)
     plate('Trigger', [(-.32, .05), (-.23, .05), (-.245, -.03), (-.20, -.125), (-.245, -.135), (-.31, -.04)], -.022, .022, STEEL, .006)
     # ---- power cell ----
     plate('CellWell', [(.17, .06), (.62, .06), (.63, -.06), (.18, -.06)], -.115, .115, PAINT, .014); cell = plate('PowerCell', [(.22, .0), (.58, .0), (.64, -.33), (.27, -.33)], -.092, .092, FRAME, .018)
     for i in range(3): both('CellRib', [(.305 + i * .092, -.09), (.345 + i * .092, -.30), (.372 + i * .092, -.30), (.332 + i * .092, -.09)], .085, .1025, STEEL if i == 1 else PAINT, .004)
-    plate('CellFoot', [(.25, -.32), (.255, -.375), (.60, -.375), (.67, -.32)], -.106, .106, PAINT, .010); wire('CellPull', [(.62, -.045, -.36), (.70, -.045, -.40), (.70, .045, -.40), (.62, .045, -.36)], .009, CORD)
+    plate('CellFoot', [(.25, -.32), (.255, -.375), (.655, -.375), (.65, -.32)], -.106, .106, PAINT, .010)
     # ---- stock: one offset spar with a padded crutch, not a frame ----
     def spar(x, z, h, w): return [(x, w * math.copysign(abs(math.sin(a)) ** .7, math.sin(a)), z + h * math.copysign(abs(math.cos(a)) ** .7, math.cos(a))) for a in [2 * math.pi * j / 20 for j in range(20)]]
-    loft('StockSpar', [spar(-1.08, .27, .085, .085), spar(-1.30, .235, .070, .062), (spar(-1.75, .16, .058, .048)), spar(-2.25, .08, .062, .048), spar(-2.58, .03, .10, .055), spar(-2.72, .01, .19, .062), spar(-2.80, .0, .25, .066)], FRAME, .004)
+    loft('StockSpar', [spar(-1.08, .27, .085, .085), spar(-1.30, .235, .070, .062), (spar(-1.75, .16, .058, .048)), spar(-2.25, .08, .062, .048), spar(-2.58, .03, .10, .055), spar(-2.72, .01, .19, .062), spar(-2.80, .0, .25, .066)], PARK, .004)
     plate('ButtPad', [(-2.78, .27), (-2.90, .29), (-2.93, .10), (-2.90, -.10), (-2.93, -.30), (-2.80, -.27)], -.080, .080, WOOD, .03)
     loft('CheekPad', [spar(x, z, h, w) for x, z, h, w in ((-1.58, .205, .055, .060), (-1.64, .20, .085, .078), (-2.14, .12, .085, .078), (-2.20, .105, .055, .060))], WOOD, .012); tube('StockPin', (-1.16, -.11, .27), (-1.16, .11, .27), .036, STEEL, 20)
-    for x in (-1.72, -2.06): loft('PadBand', [spar(x + d, .16 - (x + d + 1.86) * .16, .090, .083) for d in (-.022, .022)], STEEL, .004)
+    for x in (-1.72, -2.06): loft('PadBand', [spar(x + d, .20 + (x + d + 1.64) * .16, .0905, .0835) for d in (-.026, .026)], STEEL, .004); screw(x, .0835, .20 + (x + 1.64) * .16, .016, STEEL, BLACK); screw(x, -.0835, .20 + (x + 1.64) * .16, .016, STEEL, BLACK)
     wire('SlingRing', [(1.20 + .045 * math.cos(t * .5), -.15, .15 + .045 * math.sin(t * .5)) for t in range(14)], .010, STEEL, False)
     # ---- recessed needle gauge on the back ----
     gx = -1.25; O = Vector((0, 0, Z - .02)); R = .150
@@ -253,29 +281,31 @@ def build(HEAT=0, fire=0, seed=4, **place):
     rot = Vector((piv.x * math.cos(tilt) + piv.z * math.sin(tilt), 0, -piv.x * math.sin(tilt) + piv.z * math.cos(tilt)))
     sub = group('GaugePivot', loc=tuple(to - rot), rot=(0, 40, 0), under=gun)
     G = lambda name, x0, x1, r, mat, **k: tube(name, (gx + x0, 0, O.z), (gx + x1, 0, O.z), r, mat, **k)
-    ENAMEL = worn('Enamel', (.66, .60, .46), bare=(.10, .06, .03), chips=.15, rough=(.45, .6), frost=0, grime=.12); INK = metal('Ink', (.010, .009, .008), .6, wearamt=0, metallic=0); RED = metal('RedZone', (.42, .012, .008), .5, wearamt=0, metallic=0)
-    HOTZ = glow('RedGlow', (1, .03, .008), .25 + 2.6 * max(0, HEAT - .55)); TIP = glow('NeedleTip', (1, .10, .02), 2.2)
+    ENAMEL = metal('Enamel', (.62, .56, .43), .5, wearamt=0, metallic=0, scale=9); INK = metal('Ink', (.010, .009, .008), .6, wearamt=0, metallic=0); RED = metal('RedZone', (.42, .012, .008), .5, wearamt=0, metallic=0)
+    HOTZ = glow('RedGlow', (1, .03, .008), .04 + 9 * max(0, HEAT - .75)); TIP = glow('NeedleTip', (1, .10, .02), 2.2)
     G('GaugeCup', -.02, .10, R + .026, PAINT, sides=48, bevel=.01); G('GaugeBezel', -.095, -.01, R + .022, BRASS, sides=48, inner=R - .018, bevel=.010); G('GaugeFace', -.03, -.018, R - .010, ENAMEL, sides=48, bevel=0)
     for k in range(40): a = 2 * math.pi * k / 40; d = Vector((0, math.cos(a), math.sin(a))); tube('Knurl', Vector((gx - .070, 0, O.z)) + d * (R + .021), Vector((gx - .025, 0, O.z)) + d * (R + .021), .0065, BRASS, 6, bevel=0)
     face = gx - .0315; ang = lambda v: math.radians(222 - 264 * v); D = lambda v: Vector((0, -math.cos(ang(v)), math.sin(ang(v)))) if False else Vector((0, -math.cos(ang(v)), math.sin(ang(v)))); P = lambda v, r: Vector((face, 0, O.z)) + D(v) * r
-    for k in range(41): v = k / 40; wire('Tick', [P(v, .122 - (.030 if k % 8 == 0 else .018 if k % 4 == 0 else .010)), P(v, .122)], .0021 if k % 8 == 0 else .0011, INK, False)
-    wire('RedArc', [P(.78 + .22 * k / 16, .1265) for k in range(17)], .0050, RED, False); wire('RedArcGlow', [P(.78 + .22 * k / 16, .1265) + Vector((-.003, 0, 0)) for k in range(17)], .0022, HOTZ, False)
-    for v, glyph in ((0, ((0, 0, 0, 1), (0, 1, 1, .5))), (.4, ((0, 0, .5, 1), (.5, 1, 1, 0), (.25, .4, .75, .4))), (.8, ((0, 0, 1, 1), (0, 1, 1, 0), (0, .5, 1, .5)))):   # our own number marks
+    for k in range(41): v = k / 40; wire('Tick', [P(v, .122 - (.030 if k % 8 == 0 else .018 if k % 4 == 0 else .010)), P(v, .122)], .0034 if k % 8 == 0 else .0015, INK, False)
+    wire('RedArc', [P(.78 + .22 * k / 16, .122) for k in range(17)], .0095, RED, False); wire('RedArcGlow', [P(.78 + .22 * k / 16, .122) + Vector((-.006, 0, 0)) for k in range(17)], .0060, HOTZ, False)
+    for v, glyph in ((0, ((0, 0, 0, 1), (0, 1, 1, .5))), (.4, ((0, 0, 0, 1), (0, .5, 1, .5), (1, .5, 1, 0), (.5, .5, .5, 1))), (.8, ((0, 0, 1, 1), (0, 1, 1, 0), (0, .5, 1, .5)))):   # our own number marks
         c = P(v, .078)
-        for ax, az, bx2, bz2 in glyph: wire('Glyph', [c + Vector((0, -(ax - .5) * .020, (az - .5) * .024)), c + Vector((0, -(bx2 - .5) * .020, (bz2 - .5) * .024))], .0017, INK, False)
+        for ax, az, bx2, bz2 in glyph: wire('Glyph', [c + Vector((0, -(ax - .5) * .020, (az - .5) * .024)), c + Vector((0, -(bx2 - .5) * .020, (bz2 - .5) * .024))], .0027, INK, False)
     v = min(1, .04 + .93 * HEAT); lift = Vector((-.012, 0, 0)); a0, a1 = P(v, -.034) + lift, P(v, .070) + lift
-    tube('DialNeedle', a0, a1, .0058, INK, 8, r1=.0034, bevel=0); tube('DialNeedleTip', a1, P(v, .112) + lift, .0034, TIP, 8, r1=.0012, bevel=0); tube('DialNeedleWeight', P(v, -.040) + lift + Vector((.003, 0, 0)), P(v, -.040) + lift - Vector((.003, 0, 0)), .0095, INK, 16, bevel=0); G('DialPin', -.052, -.03, .0105, BRASS, sides=20, bevel=.002)
+    tube('DialNeedle', a0, a1, .0080, INK, 8, r1=.0050, bevel=0); tube('DialNeedleTip', a1, P(v, .112) + lift, .0050, TIP, 8, r1=.0016, bevel=0); tube('DialNeedleWeight', P(v, -.040) + lift + Vector((.003, 0, 0)), P(v, -.040) + lift - Vector((.003, 0, 0)), .0095, INK, 16, bevel=0); G('DialPin', -.052, -.03, .0105, BRASS, sides=20, bevel=.002)
     GL = N('GaugeGlass'); fr = GL.math('MULTIPLY', GL.ramp(GL.math('SQRT', GL.math('ADD', GL.math('POWER', GL.math('ABSOLUTE', GL.xyz(GL.co)[1]), 2), GL.math('POWER', GL.math('ABSOLUTE', GL.math('SUBTRACT', GL.xyz(GL.co)[2], O.z)), 2))), .121, .139), GL.ramp(GL.noise(16, 9, rough=.75), .42, .62))
     tr = GL.n.new('ShaderNodeBsdfTransparent'); gs = GL.n.new('ShaderNodeBsdfGlossy'); gs.inputs['Roughness'].default_value = .05; lw = GL.n.new('ShaderNodeFresnel'); lw.inputs[0].default_value = 1.45; m1 = GL.n.new('ShaderNodeMixShader'); GL.l.new(lw.outputs[0], m1.inputs[0]); GL.l.new(tr.outputs[0], m1.inputs[1]); GL.l.new(gs.outputs[0], m1.inputs[2])
     df = GL.n.new('ShaderNodeBsdfDiffuse'); df.inputs[0].default_value = (.75, .82, .9, 1); m2 = GL.n.new('ShaderNodeMixShader'); GL.l.new(GL.math('MULTIPLY', fr, .75), m2.inputs[0]); GL.l.new(m1.outputs[0], m2.inputs[1]); GL.l.new(df.outputs[0], m2.inputs[2]); GL.l.new(m2.outputs[0], GL.out.inputs[0])
     dome = [[(gx - .070 - .020 * (1 - (q / 8) ** 2), .137 * q / 8 * math.cos(2 * math.pi * j / 48), O.z + .137 * q / 8 * math.sin(2 * math.pi * j / 48)) for j in range(48)] for q in range(1, 9)]
     add('GaugeGlass', [p for ring in dome for p in ring], [(q * 48 + j, q * 48 + (j + 1) % 48, (q + 1) * 48 + (j + 1) % 48, (q + 1) * 48 + j) for q in range(7) for j in range(48)], GL.m, 0)
-    L = bpy.data.lights.new('GaugeBulb', 'POINT'); L.energy = .45; L.color = (1, .55, .2); L.shadow_soft_size = .01; o = bpy.data.objects.new('GaugeBulb', L); o.location = (gx - .055, .105, O.z - .07); kit.scene.collection.objects.link(o); o.parent = sub
+    L = bpy.data.lights.new('GaugeBulb', 'POINT'); L.energy = .085; L.color = (1, .62, .28); L.shadow_soft_size = .02
+    for k in range(5): a = 2 * math.pi * k / 5; o = bpy.data.objects.new('GaugeBulb', L); o.location = (gx - .064, .10 * math.cos(a), O.z + .10 * math.sin(a)); kit.scene.collection.objects.link(o); o.parent = sub
     kit.parent = gun
     for k in (1, -1): screw(-1.19, .158 * k, .52, .017, STEEL, BLACK)
 
     if fire:
-        x0 = 4.50; F1, F2, F3 = plume_material('PlumeCore', (1, .78, .45), 26 * fire, .75), plume_material('PlumeMid', (1, .30, .045), 9 * fire, 1.35), plume_material('PlumeOut', (1, .10, .012), 3.2 * fire, 1.7)
+        x0 = 4.50; F1, F2, F3 = plume_material('PlumeCore', (1, .78, .45), 12 * fire, .55), plume_material('PlumeMid', (1, .30, .02), 5 * fire, .95), plume_material('PlumeOut', (1, .14, .008), 1.8 * fire, 1.15)
+        FS = plume_material('PlumeStreak', (1, .22, .015), 4 * fire, .42)
         def plume(name, d, length, r, mat, start=None):
             d = Vector(d).normalized(); q = d.to_track_quat('X', 'Z'); s = Vector(start or (x0, 0, Z)); rs = []
             for k in range(26):
@@ -283,12 +313,12 @@ def build(HEAT=0, fire=0, seed=4, **place):
                 for j in range(28):
                     a = 2 * math.pi * j / 28; wb = 1 + .55 * mnoise.noise(Vector((t * 5 + r * 9, math.cos(a) * 1.4, math.sin(a) * 1.4 + d.y * 3))); ring.append(tuple(s + q @ Vector((t * length, w * wb * math.cos(a), w * wb * math.sin(a)))))
                 rs.append(ring)
-            loft(name, rs, mat, 0)
-        plume('FlashCore', (1, 0, 0), .8, .085, F1); plume('FlashMid', (1, .02, .03), 1.35, .17, F2); plume('FlashOut', (1, -.03, .05), 1.7, .30, F3)
-        for k in range(7): a = random.uniform(0, 6.28); s = random.uniform(.25, .7); plume('FlashStreak', (1, s * math.cos(a), s * math.sin(a)), random.uniform(.35, 1.0), random.uniform(.03, .07), F2 if k % 2 else F3)
+            loft(name, rs, mat, 0)['ghost'] = 1
+        plume('FlashCore', (1, 0, 0), .6, .09, F1); plume('FlashMid', (1, .02, .03), 1.0, .17, F2); plume('FlashOut', (1, -.03, .05), 1.25, .30, F3)
+        for k in range(7): a = random.uniform(0, 6.28); s = random.uniform(.25, .7); plume('FlashStreak', (1, s * math.cos(a), s * math.sin(a)), random.uniform(.4, .9), random.uniform(.04, .11), FS)
         SJ = glow('PortJet', (1, .30, .04), 7 * fire)
         for k in (1, -1):
-            for i in range(3): plume('PortJet', (.35, k, .15), random.uniform(.2, .36), .035, F2, (4.05 + i * .115, .11 * k, .505))
+            for i in range(3): plume('PortJet', (.35, k, .15), random.uniform(.22, .40), .026, F2, (4.05 + i * .115, .11 * k, .505))
         for k in range(26):
             d = Vector((random.uniform(.5, 1), random.uniform(-.5, .5), random.uniform(-.4, .5))).normalized(); s = Vector((x0, 0, Z)) + d * random.uniform(.3, 1.6); l = random.uniform(.02, .09); tube('Spark', s, s + d * l, .0045, SJ, 5, r1=.001, bevel=0)
     return gun
@@ -297,20 +327,23 @@ SKY = (.014, .018, .024)
 def studio(heat, neutral=False, floor=-.95):
     """Cold overcast light from a big soft sky, a crisp rim behind, no visible horizon (haze hides it)."""
     c = (.8, 0, .35); s = 90
-    area((1.5, -5.5, 8), c, 13, 620 if not neutral else 2600, (.80, .89, 1), 6); area((1, 7, 4.5), c, 11, 1050, (.62, .78, 1), 1.0); area((-7, -4, 1.2), c, 4, 170, (1, .68, .40) if not neutral else (1, 1, 1), 1.4)
-    area((1, -10, -.2), c, 12, 90 if not neutral else 700, (.86, .93, 1), 2); area((1, 8, 7), c, 12, 260, (.8, .9, 1), 6); world(SKY if not neutral else (.16, .16, .16))
+    area((1.5, -5.5, 8), c, 13, 1150 if not neutral else 2600, (.80, .89, 1), 6); area((1, 7, 4.5), c, 11, 1050, (.62, .78, 1), 1.0); area((-7, -4, 1.2), c, 4, 170, (1, .68, .40) if not neutral else (1, 1, 1), 1.4)
+    area((1, -10, -.2), c, 12, 170 if not neutral else 700, (.86, .93, 1), 2); area((1, 8, 7), c, 12, 260, (.8, .9, 1), 6); world(SKY if not neutral else (.16, .16, .16))
     me = bpy.data.meshes.new('Floor'); me.from_pydata([(-s, -s, floor), (s, -s, floor), (s, s, floor), (-s, s, floor)], [], [(0, 1, 2, 3)]); o = bpy.data.objects.new('Floor', me); kit.scene.collection.objects.link(o)
     me.materials.append(metal('FloorM', (.022, .023, .025), .6, wearamt=0, scale=.8, metallic=0))
 
 VIEWS = {   # where the camera stands, what it looks at, lens, f-stop
     'hero': ((5.8, -10.6, 2.9), (.72, 0, .22), 50, 7), 'side': ((.8, -14, .55), (.8, 0, .28), 56, 18), 'left': ((-3.2, 11.6, 2.8), (.70, 0, .22), 52, 8), 'neutral': ((.8, -14, .55), (.8, 0, .28), 56, 18),
     'close': ((4.1, -2.9, 1.5), (2.3, 0, .44), 46, 3.2), 'fire': ((7.6, -9.4, 1.9), (2.3, 0, .35), 44, 7), 'dial': ((-2.35, .36, 1.42), (-1.16, .0, .60), 50, 4), 'grip': ((-2.0, -3.6, .4), (-.55, 0, .0), 48, 4),
-    'fps': ((-2.95, .40, 1.62), (5, .75, -.95), 25, 11),
+    'fps': ((-2.75, .78, 1.52), (5, .95, -.75), 25, 11),
 }
 
 def scene(view, heat=0, fire=0):
-    build(heat, fire); studio(heat, view == 'neutral')
+    build(heat, fire, rot=(0, 0, 4 if view == 'fps' else 0)); studio(heat, view == 'neutral')
+    for o in kit.scene.objects:
+        if o.type == 'LIGHT': o.visible_camera = False
     if fire: point((4.95, -.12, .62), 170 * fire, (1, .40, .10), .12); point((4.2, 0, .95), 30 * fire, (1, .45, .14), .08)
+    kit.scene.cycles.transparent_max_bounces = 64   # layered flames go black without this
     loc, tgt, lens, f = VIEWS[view]; camera(loc, tgt, lens, f)
     return {'fog': (SKY, 14.5 if view not in ('close', 'dial', 'grip') else 6, 6)} if view != 'neutral' else {}
 
