@@ -102,12 +102,12 @@ def mesh(name, verts, faces, mat, attrs=None, normals=None):
     if mat: me.materials.append(mat)
     return o
 
-def sculpt(name, f, lo, hi, h, mat, e=.05):
+def sculpt(name, f, lo, hi, h, mat, e=.05, extra=None):
     """Distance function -> mesh, with 'edge' (convex, wears first) and 'cav' (crevice, holds dirt) stored on the points."""
     v, q = nets(f, lo, hi, h)
     for _ in range(3): g, L = grad(f, v); v = v - g * np.clip(f(v) / L, -h, h)[:, None] * .9
     g, L = grad(f, v); edge = np.clip(1 + f(v - g * e) / e / np.minimum(L, 1), 0, 1); cav = np.clip(1 - f(v + g * e * 1.6) / (e * 1.6) / np.minimum(L, 1), 0, 1)
-    return mesh(name, v, q, mat, {'edge': edge, 'cav': cav}, g)
+    return mesh(name, v, q, mat, {'edge': edge, 'cav': cav, **(extra(v) if extra else {})}, g)
 
 def curvature(v, q, it=3):
     """Convex / hollow amount of any mesh, for cloth."""
@@ -119,7 +119,7 @@ def curvature(v, q, it=3):
     c = ((v - s) * nor).sum(1); return c, nor
 
 # ---------- cloth ----------
-def cloth(name, f, lo, hi, h, keep, seams, pins, mat, body, grow=.12, tight=.0, frames=26, pressure=0, thick=.05, stiff=(18, .4), extra=None, sub=1, wind=None, gravity=1, press=None):
+def cloth(name, f, lo, hi, h, keep, seams, pins, mat, body, grow=.12, tight=.0, frames=26, pressure=0, thick=.05, stiff=(18, .4), extra=None, sub=1, wind=None, gravity=1, press=None, uv=None, curve=14):
     """Cuts a garment out of a distance field, gives it more cloth than it needs, and lets it fall and crumple on the body."""
     v, q = nets(f, lo, hi, h); g, L = grad(f, v); v = v - g * (f(v) / L)[:, None]
     ok = keep(v) > 0; q = q[ok[q].any(1)]; lab = np.arange(len(v))   # keep one piece: loose scraps would just drop to the ground
@@ -136,7 +136,8 @@ def cloth(name, f, lo, hi, h, keep, seams, pins, mat, body, grow=.12, tight=.0, 
         p = p - np.clip(step, -h * .7, h * .7); g, L = grad(f, p); v[rim] = p - g * (f(p) / L)[:, None]
     sw = np.clip(seams(v), 0, 1); pw = np.clip(pins(v), 0, 1); rest = v.copy(); ew = np.clip(press(v), 0, 1) if press else np.ones(len(v))
     key = hashlib.md5(v.tobytes() + sw.tobytes() + pw.tobytes() + ew.tobytes() + repr((grow, tight, frames, pressure, stiff, wind, gravity, body)).encode()).hexdigest(); fn = os.path.join(CACHE, key + '.npy')
-    if os.path.exists(fn): v = np.load(fn)
+    if frames == 0: pass   # already sculpted into its folds
+    elif os.path.exists(fn): v = np.load(fn)
     else:
         sc = kit.scene; par = kit.parent; kit.parent = None
         bv, bq = nets(lambda p: f(p) + body, lo, hi, .16); B = mesh('SimBody', bv, bq, None); B.modifiers.new('c', 'COLLISION'); B.collision.thickness_outer = .03; B.collision.cloth_friction = 12
@@ -159,7 +160,7 @@ def cloth(name, f, lo, hi, h, keep, seams, pins, mat, body, grow=.12, tight=.0, 
             if x: bpy.data.objects.remove(x)
         sc.frame_set(1)
     if extra: v = extra(v, rest, q)
-    c, nor = curvature(v, q); o = mesh(name, v, q, mat, {'edge': np.clip(c * 14, 0, 1), 'cav': np.clip(-c * 14, 0, 1), 'seam': sw})
+    c, nor = curvature(v, q); o = mesh(name, v, q, mat, {'edge': np.clip(c * curve, 0, 1), 'cav': np.clip(-c * curve, 0, 1), 'seam': sw, **(uv(rest) if uv else {})})
     s = o.modifiers.new('thick', 'SOLIDIFY'); s.thickness = thick; s.offset = -1
     if sub: s = o.modifiers.new('sub', 'SUBSURF'); s.levels = s.render_levels = sub
     return o
@@ -191,6 +192,13 @@ class Sh:
         n = s.n.new('ShaderNodeBump'); n.inputs['Strength'].default_value = strength; n.inputs['Distance'].default_value = dist; s.l.new(h, n.inputs['Height'])
         if base: s.l.new(base, n.inputs['Normal'])
         return n.outputs[0]
+    def wz(s): n = s.n.new('ShaderNodeNewGeometry'); x = s.n.new('ShaderNodeSeparateXYZ'); s.l.new(n.outputs['Position'], x.inputs[0]); return x.outputs[2]
+    def soak(s, col, rough):
+        """The bottom of the legs is wet through where snow has melted and frozen again."""
+        w = s.ramp(s.M('ADD', s.wz(), s.M('MULTIPLY', s.M('SUBTRACT', s.noise(1.6, 5), .5), 2.2)), 3.1, 2.0); return s.mix(s.M('MULTIPLY', w, .62), col, (.012, .012, .013)), s.M('SUBTRACT', rough, s.M('MULTIPLY', w, .38))
+    def powder(s, col, rough, amt):
+        """Fine blown snow: separate grains, thickest on top."""
+        f = s.M('MULTIPLY', s.ramp(s.noise(48, 3, rough=.75), .60 - amt * .16, .68 - amt * .14), s.M('MULTIPLY', s.ramp(s.up(), -.25, .75), s.ramp(s.noise(1.3, 5), .36, .60))); return s.mix(f, col, (.68, .74, .82)), rough
     def frost(s, col, rough, metal, amt, med):
         """Rime that settles on upward faces and catches in the hollows."""
         f = s.M('ADD', s.M('MULTIPLY', s.up(), .55), s.M('MULTIPLY', s.M('SUBTRACT', med, .5), 1.5)); f = s.M('ADD', f, s.M('MULTIPLY', s.attr('cav'), .35)); f = s.ramp(f, .62 - amt * .45, .92 - amt * .45, 0, min(1, .55 + amt * .4))
@@ -207,6 +215,7 @@ def paint(name, color, rough=.5, chip=1.0, metallic=.0, base=(.30, .29, .28), pr
     halo = s.M('MULTIPLY', s.ramp(e, .36, .47), s.ramp(big, .42, .6, 0, .45)); c = s.mix(s.M('MULTIPLY', halo, s.M('SUBTRACT', 1., w1)), c, (.11, .040, .014))
     d = s.M('ADD', s.M('MULTIPLY', s.attr('cav'), 1.5), s.M('MULTIPLY', s.M('SUBTRACT', med, .5), .9)); d = s.M('MULTIPLY', s.ramp(d, .10, .55), dirt); st = s.M('MULTIPLY', s.ramp(streak, .50, .62), .75 * dirt); d = s.M('MAXIMUM', d, st); c = s.mix(d, c, (.016, .013, .011))
     r = s.M('ADD', s.ramp(med, .3, .7, rough - .14, rough + .16), s.M('MULTIPLY', d, .3)); r = s.M('ADD', r, s.M('MULTIPLY', s.M('SUBTRACT', fine, .5), .3)); mt = s.M('MAXIMUM', s.M('MULTIPLY', w2, .95), metallic); mt = s.M('MULTIPLY', mt, s.M('SUBTRACT', 1., d))
+    if name in ('OldLeather', 'Rubber'): c, r = s.soak(c, r)
     c, r, mt, f = s.frost(c, r, mt, frost, s.noise(3.4, 10, rough=.7)); s.put(s.b.inputs['Base Color'], c); s.put(s.b.inputs['Roughness'], r); s.put(s.b.inputs['Metallic'], mt)
     h = s.M('SUBTRACT', s.M('MULTIPLY', fine, .22), s.M('ADD', s.M('MULTIPLY', w1, .7), s.M('MULTIPLY', s2, .5))); h = s.M('ADD', h, s.M('MULTIPLY', f, 1.0)); h = s.M('ADD', h, s.M('MULTIPLY', s.noise(1.6, 9, rough=.7), 1.6)); s.put(s.b.inputs['Normal'], s.bump(h, .6, .018)); return s.m
 
@@ -214,12 +223,36 @@ def fabric(name, color, worn, grain=85, frost=.14, sheen=.12, rough=.95, coarse=
     s = Sh(name); med = s.noise(2.6, 8, rough=.6); big = s.noise(.7, 3); vor = s.n.new('ShaderNodeTexVoronoi'); vor.inputs['Scale'].default_value = grain; s.l.new(s.tc, vor.inputs['Vector']); g = vor.outputs['Distance']
     c = s.mix(s.ramp(big, .3, .7), color, mix(color, dirt, .5)); w = s.ramp(s.M('ADD', s.attr('edge'), s.M('MULTIPLY', s.M('SUBTRACT', med, .5), .7)), .22, .95, 0, .7); c = s.mix(w, c, worn)
     c = s.mix(s.ramp(s.M('ADD', s.attr('cav'), s.M('MULTIPLY', s.M('SUBTRACT', med, .5), .25)), .1, .8, 0, .85), c, mix(color, (0, 0, 0), .75)); c = s.mix(s.ramp(g, .1, .6, .35, 0), c, mix(color, (0, 0, 0), .8))
-    c, r, mt, f = s.frost(c, rough, 0., frost, med); s.put(s.b.inputs['Base Color'], c); s.put(s.b.inputs['Roughness'], r); s.b.inputs['Sheen Weight'].default_value = sheen; s.b.inputs['Sheen Roughness'].default_value = .4; s.b.inputs['Specular IOR Level'].default_value = .04
+    c, r = s.soak(c, rough); c, r = s.powder(c, r, .35); c, r, mt, f = s.frost(c, r, 0., frost, med); s.put(s.b.inputs['Base Color'], c); s.put(s.b.inputs['Roughness'], r); s.b.inputs['Sheen Weight'].default_value = sheen; s.b.inputs['Sheen Roughness'].default_value = .4; s.b.inputs['Specular IOR Level'].default_value = .04
     h = s.M('ADD', s.M('MULTIPLY', g, -.5 * coarse), s.M('MULTIPLY', s.noise(5, 6, rough=.6), .8)); s.put(s.b.inputs['Normal'], s.bump(h, .55, .025)); return s.m
+
+def canvas(name, color, worn, thread=.030, frost=.12, rough=.86, powder=.5):
+    """Waxed canvas: a real over-under weave that follows the cloth, slubs, rubbed folds and pale stitching beside every seam."""
+    s = Sh(name); u, v, sd, al = (s.attr(k) for k in ('cu', 'cv', 'sd', 'al')); med = s.noise(1.7, 8, rough=.6); big = s.noise(.45, 3); K = 2 * math.pi / thread
+    a = s.M('SINE', s.M('MULTIPLY', u, K)); b = s.M('SINE', s.M('MULTIPLY', v, K)); wv = s.M('MULTIPLY', a, b); cmb = s.n.new('ShaderNodeCombineXYZ'); s.l.new(s.M('MULTIPLY', u, 52.), cmb.inputs[0]); s.l.new(s.M('MULTIPLY', v, 1.2), cmb.inputs[1]); cm2 = s.n.new('ShaderNodeCombineXYZ'); s.l.new(s.M('MULTIPLY', u, 1.2), cm2.inputs[0]); s.l.new(s.M('MULTIPLY', v, 52.), cm2.inputs[1])
+    sl = []
+    for c_ in (cmb, cm2): n = s.n.new('ShaderNodeTexNoise'); n.inputs['Scale'].default_value = 1; n.inputs['Detail'].default_value = 3; s.l.new(c_.outputs[0], n.inputs['Vector']); sl.append(n.outputs[0])
+    slub = s.M('ADD', sl[0], sl[1]); c = s.mix(s.ramp(big, .35, .65), color, mix(color, (.05, .045, .038), .30)); c = s.mix(s.ramp(slub, .80, 1.30, 0, .30), mix(color, (0, 0, 0), .10) if 0 else c, worn); c = s.mix(s.ramp(wv, -1., 1., .16, 0.), c, mix(color, (0, 0, 0), .8))
+    rub = s.ramp(s.M('ADD', s.attr('edge'), s.M('MULTIPLY', s.M('SUBTRACT', med, .5), .9)), .30, .95, 0, .75); c = s.mix(rub, c, worn); c = s.mix(s.ramp(s.attr('cav'), .08, .8, 0, .72), c, mix(color, (0, 0, 0), .8))
+    stain = s.ramp(s.M('ADD', med, s.M('MULTIPLY', s.noise(6, 6), .4)), .76, .86, 0, .45); c = s.mix(stain, c, (.030, .024, .018))
+    asd = s.M('ABSOLUTE', s.M('SUBTRACT', s.M('ABSOLUTE', sd), .070)); st = s.M('MULTIPLY', s.ramp(asd, .017, .010), s.ramp(s.M('SINE', s.M('MULTIPLY', al, 2 * math.pi / .115)), -.35, -.1)); ln = s.ramp(s.M('ABSOLUTE', sd), .020, .006); c = s.mix(s.M('MULTIPLY', ln, .75), c, mix(color, (0, 0, 0), .85)); c = s.mix(s.M('MULTIPLY', st, .85), c, (.30, .275, .22))
+    c, r = s.soak(c, s.M('ADD', rough, s.M('MULTIPLY', s.M('SUBTRACT', med, .5), .25))); c, r = s.powder(c, r, powder); c, r, mt, f = s.frost(c, r, 0., frost, s.noise(3.0, 9, rough=.68)); s.put(s.b.inputs['Base Color'], c); s.put(s.b.inputs['Roughness'], r); s.b.inputs['Specular IOR Level'].default_value = .22; s.b.inputs['Sheen Weight'].default_value = .06
+    h = s.M('ADD', s.M('MULTIPLY', wv, .30), s.M('MULTIPLY', slub, .55)); h = s.M('ADD', h, s.M('MULTIPLY', st, 1.0)); h = s.M('SUBTRACT', h, s.M('MULTIPLY', ln, 1.2)); h = s.M('ADD', h, s.M('MULTIPLY', s.noise(3.5, 6, rough=.6), 1.0)); s.put(s.b.inputs['Normal'], s.bump(h, .75, .020)); return s.m
+
+def hide(name, color, worn, rough=.62):
+    """Work-glove leather: tight grain, polished and paler where it rubs."""
+    s = Sh(name); med = s.noise(2.2, 6); vor = s.n.new('ShaderNodeTexVoronoi'); vor.inputs['Scale'].default_value = 38; s.l.new(s.tc, vor.inputs['Vector']); g = vor.outputs['Distance']; c = s.mix(s.ramp(med, .35, .65), color, mix(color, (0, 0, 0), .35))
+    w = s.ramp(s.M('ADD', s.attr('edge'), s.M('MULTIPLY', s.M('SUBTRACT', s.noise(7, 6), .5), .8)), .18, .7, 0, .7); c = s.mix(w, c, worn); c = s.mix(s.ramp(s.attr('cav'), .05, .6, 0, .85), c, mix(color, (0, 0, 0), .85)); c, r, mt, f = s.frost(c, s.M('SUBTRACT', rough, s.M('MULTIPLY', w, .15)), 0., .10, s.noise(3.4, 8)); s.put(s.b.inputs['Base Color'], c); s.put(s.b.inputs['Roughness'], r); s.b.inputs['Specular IOR Level'].default_value = .35
+    s.put(s.b.inputs['Normal'], s.bump(s.M('ADD', s.M('MULTIPLY', g, -.5), s.M('MULTIPLY', s.noise(14, 5), .8)), .35, .012)); return s.m
+
+def driftmat():
+    """Settled snow whose rim breaks up into grains of frost instead of ending in an edge."""
+    m = snowmat('DriftSnow'); s = Sh.__new__(Sh); s.m = m; s.n, s.l = m.node_tree.nodes, m.node_tree.links; s.b = s.n['Principled BSDF']; s.tc = s.n.new('ShaderNodeTexCoord').outputs['Object']
+    t = s.attr('thick'); g = s.M('ADD', s.M('MULTIPLY', s.noise(42, 4, rough=.7), .75), s.M('MULTIPLY', s.noise(9, 4), .35)); s.put(s.b.inputs['Alpha'], s.ramp(s.M('SUBTRACT', s.M('MULTIPLY', t, 16.), g), -.36, -.22)); return m
 
 def slitmat():
     s = Sh('SlitAmber'); x = s.n.new('ShaderNodeSeparateXYZ'); s.l.new(s.tc, x.inputs[0]); z = x.outputs[2]; g = s.M('MULTIPLY', s.ramp(z, -.55, .05), s.ramp(z, .75, .2)); s.b.inputs['Base Color'].default_value = (.02, .006, .001, 1)
-    s.put(s.b.inputs['Emission Color'], s.mix(g, (1, .16, .012), (1, .42, .07))); s.put(s.b.inputs['Emission Strength'], s.M('ADD', s.M('MULTIPLY', g, 5.), .5)); s.b.inputs['Coat Weight'].default_value = 1; s.b.inputs['Roughness'].default_value = .1; return s.m
+    s.put(s.b.inputs['Emission Color'], s.mix(g, (1, .125, .003), (1, .245, .011))); s.put(s.b.inputs['Emission Strength'], s.M('ADD', s.M('MULTIPLY', g, 8.), .8)); s.b.inputs['Coat Weight'].default_value = 1; s.b.inputs['Roughness'].default_value = .1; return s.m
 
 def snowmat(name='PackedSnow', color=(.80, .85, .91)):
     s = Sh(name); s.b.inputs['Base Color'].default_value = (*color, 1); s.b.inputs['Roughness'].default_value = .8; s.b.inputs['Subsurface Weight'].default_value = .35; s.b.inputs['Subsurface Radius'].default_value = (.25, .4, .6); s.b.inputs['Subsurface Scale'].default_value = .35
@@ -227,7 +260,7 @@ def snowmat(name='PackedSnow', color=(.80, .85, .91)):
 
 def furmat(name, root, tip):
     s = Sh(name); ci = s.n.new('ShaderNodeHairInfo'); f = s.ramp(ci.outputs['Intercept'], .15, 1.); rn = ci.outputs['Random']
-    c = s.mix(f, root, tip); c = s.mix(s.M('MULTIPLY', rn, .6), c, mix(root, (0, 0, 0), .4)); c = s.mix(s.M('MULTIPLY', s.ramp(ci.outputs['Intercept'], .72, 1.), s.ramp(s.noise(1.5, 4), .42, .6)), c, (.75, .8, .87))
+    c = s.mix(f, root, tip); c = s.mix(s.M('MULTIPLY', rn, .6), c, mix(root, (0, 0, 0), .4)); c = s.mix(s.M('MULTIPLY', s.ramp(ci.outputs['Intercept'], .62, .95), s.ramp(s.noise(1.7, 5), .34, .56, .12, 1.)), c, (.80, .85, .92))
     h = s.n.new('ShaderNodeBsdfHairPrincipled'); h.inputs['Roughness'].default_value = .45; h.inputs['Radial Roughness'].default_value = .6; s.l.new(c, h.inputs['Color']); s.l.new(h.outputs[0], s.n['Material Output'].inputs[0]); return s.m
 
 # ---------- pieces that lie on the body ----------
@@ -240,7 +273,7 @@ def poly(u, v, pts, r=0.):
         c1 = p[:, 1] >= a[1]; c2 = p[:, 1] < b[1]; c3 = e[0] * w[:, 1] > e[1] * w[:, 0]; s = np.where((c1 & c2 & c3) | (~c1 & ~c2 & ~c3), -s, s)
     return s * np.sqrt(d) - r
 def ss(x, a, b): t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
-def groove(d, line, w=.02, dep=.045): return smax(d, -np.maximum(np.abs(line) - max(w, .032), -(d + dep)), .015)
+def groove(d, line, w=.02, dep=.045): return d + min(dep, .032) * np.exp(-(line / .023) ** 2)
 def hole(d, r, dep): return smax(d, -smax(r, -(d + dep), .02), .025)
 
 covers = []
@@ -327,7 +360,7 @@ def fur(name, roots, dirs, length, mat, seed=0, pts=7, r=.011, droop=.35, clump=
     rng = np.random.default_rng(seed); n = len(roots); roots = np.asarray(roots); d = np.asarray(dirs) + rng.normal(0, .22, (n, 3)); d /= np.linalg.norm(d, axis=1, keepdims=True); L = length * rng.uniform(.55, 1.15, n)
     t = np.linspace(0, 1, pts); X = roots[:, None] + d[:, None] * (L[:, None] * t)[..., None]; X[..., 2] -= droop * L[:, None] * t ** 2
     X += (np.stack([vnoise(roots, 2.2, 30 + i) for i in range(3)], 1)[:, None] * (t ** 1.5)[None, :, None]) * length * .45
-    g = roots[rng.integers(0, n, n // 22)]; near = np.empty(n, int)
+    g = roots[rng.integers(0, n, n // 26)]; near = np.empty(n, int)
     for c in np.array_split(np.arange(n), max(1, n // 1500)): near[c] = ((roots[c, None] - g[None]) ** 2).sum(-1).argmin(1)
     tip = np.zeros((len(g), 3)); cnt = np.bincount(near, minlength=len(g))[:, None] + 1e-6; np.add.at(tip, near, X[:, -1]); tip /= cnt; base = np.zeros((len(g), 3)); np.add.at(base, near, roots); base /= cnt
     line = base[near][:, None] + (tip - base)[near][:, None] * t[None, :, None]; X += (line - X) * (clump * t ** 1.3)[None, :, None]; X += rng.normal(0, .012, X.shape) * t[None, :, None]
@@ -346,10 +379,11 @@ def bend(a, c, la, lb, pole):
     if D > (la + lb) * .998: print('  reach is short by %.2f' % (D - la - lb)); D = (la + lb) * .998
     x = unit(d); t = (la * la + D * D - lb * lb) / (2 * D); h = math.sqrt(max(la * la - t * t, 0)); y = unit(pole - x * (pole @ x)); return a + x * t + y * h
 
-POSES = {   # chest yaw/lean, head yaw/pitch/roll, gun origin + direction (yaw, pitch, roll), ankles and foot yaw
-    'ready': dict(hip=(0, 0, 9.45), yaw=-16, lean=6, pel=-10, head=(-2, 5, 0), hoff=(0, 0, 0), gun=((3.38, .22, 11.95), 58, -32, 14), foot=(((1.55, 1.25, .95), 12), ((-1.15, -1.45, .95), -34)), elbow=((-.35, 1, -.75), (-.45, -1, -.35))),
-    'aim': dict(hip=(0, 0, 9.05), yaw=-38, lean=13, pel=-26, head=(3, 8, -13), hoff=(.55, .15, -.12), gun=((4.35, -1.0, 14.95), 0, 0, 0), foot=(((2.35, 1.0, .95), 4), ((-2.05, -1.55, .95), -48)), elbow=((.1, .75, -1), (-.3, -1, -.55))),
+POSES = {   # chest yaw/lean, hip yaw/tilt, head yaw/pitch/roll, gun butt (chest space) + direction (yaw, pitch, roll), ankles and foot yaw
+    'ready': dict(hip=(-.10, -.36, 9.66), yaw=-27, lean=8, pel=-16, tilt=-7, head=(-29, 3, 0), hoff=(0, 0, 0), butt=(1.66, -1.36, 14.05), gun=(17, -40, 10), foot=(((1.50, 1.50, .95), 16), ((-.55, -1.35, .95), -42)), elbow=((-.2, 1, -.8), (-.75, -1, -.35))),
+    'aim': dict(hip=(0, 0, 9.25), yaw=-40, lean=14, pel=-26, tilt=0, head=(0, 7, 27), butt=(1.02, -1.42, 15.10), gun=(0, 0, 0), eye=(-1.95, -.05, .847), foot=(((2.35, 1.0, .95), 4), ((-2.05, -1.55, .95), -48)), elbow=((.1, .75, -1), (-.3, -1, -.55))),
 }
+LENS = np.array((1.50, -.72, .20))   # where the right-hand sensor looks from, in helmet space
 LA, LF, LT, LS = 3.0, 2.75, 4.45, 4.25   # upper arm, forearm, thigh, shin
 
 def build(pose='ready', gun=True, HEAT=0, fire=0, hair=1.0, **place):
@@ -357,7 +391,7 @@ def build(pose='ready', gun=True, HEAT=0, fire=0, hair=1.0, **place):
     # ---- palette ----
     SLATE = paint('SlatePaint', (.050, .062, .074), .50); RUST = paint('RustRed', (.215, .034, .016), .52, chip=1.15); IRON = paint('OldIron', (.075, .072, .070), .42, metallic=.85, base=(.42, .40, .38), frost=.12)
     BRASS = paint('SoldierBrass', (.36, .22, .075), .38, metallic=.9, base=(.75, .55, .26), frost=.05); RUBBER = paint('Rubber', (.018, .018, .019), .62, chip=0, frost=.22); BONE = paint('BonePaint', (.52, .49, .42), .6, chip=1.3, frost=.1)
-    PARKA = fabric('ParkaCloth', (.046, .055, .064), (.17, .185, .20)); PANTS = fabric('SnowPants', (.060, .057, .052), (.16, .15, .135)); CANVAS = fabric('Canvas', (.135, .105, .070), (.30, .25, .18), 80); WEB = fabric('Webbing', (.062, .055, .042), (.20, .17, .125), 46, sheen=.1)
+    PARKA = canvas('ParkaCloth', (.088, .092, .091), (.215, .215, .205)); LINING = fabric('Lining', (.030, .031, .032), (.06, .06, .06), frost=.0); GLOVE = hide('GloveLeather', (.050, .031, .021), (.20, .135, .085)); PALM = hide('PalmSuede', (.022, .020, .019), (.10, .09, .08), .85); DRIFT = driftmat(); PANTS = fabric('SnowPants', (.060, .057, .052), (.16, .15, .135)); CANVAS = fabric('Canvas', (.135, .105, .070), (.30, .25, .18), 80); WEB = fabric('Webbing', (.062, .055, .042), (.20, .17, .125), 46, sheen=.1)
     LEATH = paint('OldLeather', (.060, .030, .017), .55, chip=.9, base=(.20, .12, .07), primer=(.11, .06, .035), frost=.15); LEATH.node_tree.nodes['Principled BSDF'].inputs['Metallic'].default_value = 0
     for l in list(LEATH.node_tree.links):
         if l.to_socket.name == 'Metallic': LEATH.node_tree.links.remove(l)
@@ -366,13 +400,17 @@ def build(pose='ready', gun=True, HEAT=0, fire=0, hair=1.0, **place):
     AMBER = slitmat(); CLEAR = metal('ClearLens', (.75, .85, .95), .02, wearamt=0, metallic=0); CB = CLEAR.node_tree.nodes['Principled BSDF'].inputs; CB['Transmission Weight'].default_value = 1; CB['Coat Weight'].default_value = 1; CB['Coat Tint'].default_value = (.6, .7, 1, 1); CB['Thin Film Thickness'].default_value = 380; CB['Thin Film IOR'].default_value = 1.8; HEATG = glow('HeaterGlow', (1, .22, .03), 3.4); LED = glow('PackLight', (1, .16, .03), 9); SNOW = snowmat(); ICE = metal('IcicleIce', (.75, .86, .95), .12, wearamt=0, metallic=0); ICE.node_tree.nodes['Principled BSDF'].inputs['Transmission Weight'].default_value = .85
     FUR = furmat('RuffFur', (.050, .036, .026), (.34, .27, .20)); MAT['furcard'] = fabric('FurCard', (.10, .075, .055), (.34, .27, .20))
 
+    STEELS = IRON
     # ---- skeleton ----
-    hipc = V3(*q_['hip']); P0 = V3(0, 0, 9.9); RT = rotz(q_['yaw']) @ roty(q_['lean']); RP = rotz(q_['pel'])
+    hipc = V3(*q_['hip']); P0 = V3(0, 0, 9.9); RT = rotz(q_['yaw']) @ roty(q_['lean']); RP = rotz(q_['pel']) @ rotx(q_['tilt'])
     torso = Rig('Torso', RT, hipc - RT @ P0, root); pel = Rig('Pelvis', RP, hipc - RP @ P0, root)
-    neck = V3(.12, 0, 15.6); hy, hp, hr = q_['head']; RH = rotz(hy) @ roty(hp) @ rotx(hr); hc = V3(.30, 0, 17.05); head = Rig('Helmet', RH, torso.W(neck) + RH @ (hc - neck) + V3(*q_['hoff']), root)
-    go, gy, gp, gr = q_['gun']; RG = frame((math.cos(math.radians(gp)) * math.cos(math.radians(gy)), math.cos(math.radians(gp)) * math.sin(math.radians(gy)), math.sin(math.radians(gp)))) @ rotx(gr); gunr = Rig('GunFrame', RG, go, root)
+    neck = V3(.12, 0, 15.6); hy, hp, hr = q_['head']; RH = rotz(hy) @ roty(hp) @ rotx(hr); hc = V3(.30, 0, 17.05)
+    gy, gp, gr = q_['gun']; RG = frame((math.cos(math.radians(gp)) * math.cos(math.radians(gy)), math.cos(math.radians(gp)) * math.sin(math.radians(gy)), math.sin(math.radians(gp)))) @ rotx(gr); go = torso.W(V3(*q_['butt'])) - RG @ V3(-2.93, 0, 0); gunr = Rig('GunFrame', RG, go, root)
+    ht = torso.W(neck) + RH @ (hc - neck)
+    if 'eye' in q_: t_ = gunr.W(V3(*q_['eye'])) - RH @ LENS; print('  neck stretch', np.round(t_ - ht, 2)); ht = t_
+    head = Rig('Helmet', RH, ht, root)
     SH, EL, WR, HP, KN, AN = {}, {}, {}, {}, {}, {}
-    for s, k, wl in (('L', 1, (1.62, .50, -.52)), ('R', -1, (-1.62, -.42, -.62))):
+    for s, k, wl in (('L', 1, (1.58, .50, -.50)), ('R', -1, (-1.66, -.40, -.66))):
         SH[s] = torso.W(V3(0, 1.88 * k, 14.7)); WR[s] = gunr.W(V3(*wl)); EL[s] = bend(SH[s], WR[s], LA, LF, V3(*q_['elbow'][0 if k > 0 else 1]))
         (a, fy) = q_['foot'][0 if k > 0 else 1]; AN[s] = V3(*a); HP[s] = pel.W(V3(0, .92 * k, 9.75)); KN[s] = bend(HP[s], AN[s], LT, LS, rotz(fy) @ V3(1, .05 * k, 0))
 
@@ -380,11 +418,11 @@ def build(pose='ready', gun=True, HEAT=0, fire=0, hair=1.0, **place):
     def fTorso(p):
         q = torso.L(p); d = smin(ell(q, V3(.02, 0, 13.35), (1.42, 1.98, 2.15)), ell(q, V3(.08, 0, 11.4), (1.40, 1.66, 1.7)), .8)
         d = smin(d, cone(q, V3(0, .3, 15.15), V3(0, 1.75, 14.75), .72, .86), .6); d = smin(d, cone(q, V3(0, -.3, 15.15), V3(0, -1.75, 14.75), .72, .86), .6)
-        for s in 'LR': d = smin(d, cone(p, SH[s], SH[s] + unit(EL[s] - SH[s]) * .9, .95, .92), .4)
-        for s in 'LR': d = smin(d, cone(p, HP[s] + V3(0, 0, .2), HP[s] + (KN[s] - HP[s]) * .8, 1.32, 1.42), 1.3)
+        for s in 'LR': d = smin(d, cone(p, SH[s], SH[s] + unit(EL[s] - SH[s]) * .9, .82, .68), .4)
+        for s in 'LR': d = smin(d, cone(p, HP[s] + V3(0, 0, .2), HP[s] + (KN[s] - HP[s]) * .8, 1.40, 1.55), 1.3)
         return smin(d, ell(pel.L(p), V3(-.05, 0, 9.9), (1.42, 1.75, 1.7)), .8)
-    def fArm(s): return lambda p: smin(cone(p, SH[s], EL[s], .92, .74), cone(p, EL[s], WR[s], .76, .55), .45)
-    def fLeg(s): return lambda p: smin(cone(p, HP[s], KN[s], 1.12, .92), cone(p, KN[s], AN[s] + V3(0, 0, .6), .90, .78), .5)
+    def fArm(s): return lambda p: smin(cone(p, SH[s], EL[s], .84, .64), cone(p, EL[s], WR[s], .66, .47), .40)
+    def fLeg(s): return lambda p: smin(cone(p, HP[s], KN[s], 1.23, 1.00), cone(p, KN[s], AN[s] + V3(0, 0, .6), .95, .80), .5)
     def along(p, a, b, c):
         ab = b - a; bc = c - b; return np.where(np.linalg.norm(p - (a + b) / 2, axis=1) * 1 + 0 < -1, 0, np.where((p - b) @ unit(unit(ab) + unit(bc)) < 0, (p - a) @ unit(ab), np.linalg.norm(ab) + (p - b) @ unit(bc)))
     # limb frames: origin at the lower joint, z up the bone, x facing out over the joint
@@ -398,8 +436,9 @@ def build(pose='ready', gun=True, HEAT=0, fire=0, hair=1.0, **place):
     armour(locals()); clothes(locals()); helmet(locals()); boots(locals()); pack(locals())
     if gun: blaster.build(HEAT, fire, loc=tuple(gunr.t), rot=tuple(math.degrees(a) for a in Matrix(RG.tolist()).to_euler()), under=root)
     hands(locals()); furs(locals())
-    c = torso.W(V3(0, 0, 14)); settle(root, ('Pauldron', 'Parka', 'Sleeve', 'HelmetShell', 'CrownBand', 'SensorMount', 'Bedroll', 'CollarRoll', 'Breastplate', 'HeaterBox', 'Breather', 'PortRing', 'HoseR', 'HoseL', 'Oxygen'), c - V3(3.4, 4.4, 4.5), c + V3(3.6, 4.4, 5), mat=SNOW)
-    for s in 'LR': c = KN[s]; settle(root, ('Knee', 'Trouser', 'Parka', 'ThighPlate', 'TornCloth'), c - V3(1.6, 1.6, 1.2), c + V3(1.6, 1.6, 1.4), .12, seed=4, mat=SNOW)
+    c = torso.W(V3(0, 0, 14)); settle(root, ('Pauldron', 'Parka', 'Sleeve', 'HelmetShell', 'CrownBand', 'SensorMount', 'Bedroll', 'Breastplate', 'HeaterBox', 'Breather', 'PortRing', 'Oxygen', 'Pack', 'Pouch'), c - V3(3.6, 4.4, 5.5), c + V3(3.8, 4.4, 5), mat=DRIFT)
+    for s in 'LR': c = KN[s]; settle(root, ('Knee', 'Trouser', 'Parka', 'TornCloth', 'Pouch'), c - V3(1.7, 1.7, 1.2), c + V3(1.7, 1.7, 1.3), .09, seed=4, mat=DRIFT)
+    root['slit'] = [*head.W(V3(1.62, .25, .10))]
     kit.parent = root; root['gun'] = [*gunr.t]; root['face'] = [*head.t]; return root
 
 class NS:
@@ -427,6 +466,8 @@ def armour(d):
     # pauldrons: big three-lame slate one on the left, a single rust-red cap on the right
     for s, k in (('L', 1), ('R', -1)):
         U = e.UA[s]; U.on(); body = lambda p, s=s: smin(e.fArm(s)(p), e.fTorso(p) + .05, .3)
+        ang = lambda q: np.arctan2(q[:, 1], q[:, 0]); lw = 1.55 if s == 'L' else 1.30   # quilted pad that fills the space under the plates
+        U.shell('PauldronPad' + s, body, lambda q: np.maximum(poly(ang(q) * .95, q[:, 2], [(-1.22, lw), (1.22, lw), (1.3, 3.5), (.7, 3.66), (-.7, 3.66), (-1.3, 3.5)], .08), -(q[:, 0] - .05)), .13, .20, e.LINING, (0, -1.7, 1.0), (2, 1.7, 4), .055, .10, 0, cover=False, detail=lambda q, d_, x: groove(x, (q[:, 2] % .3) - .15, .02, .05))
         n = 3 if s == 'L' else 2; top = 3.72
         for i in range(n):
             z1 = top - i * .74; z0 = z1 - (.98 if s == 'L' else 1.20) - (.25 if i == 0 else 0); w = (1.15 if s == 'L' else 1.22) - i * .06
@@ -434,7 +475,7 @@ def armour(d):
             r = lambda q, z0=z0, z1=z1, w=w: np.maximum(poly(ang(q) * .95, q[:, 2], [(-w, z0 + .16), (-w * .55, z0), (w * .55, z0), (w, z0 + .16), (w * 1.05, z1 - .2), (w * .7, z1), (-w * .7, z1), (-w * 1.05, z1 - .2)], .05), -(q[:, 0] - .1))
             dt = None
             if i == 0: dt = lambda q, d_, x, s=s: groove(x, np.abs(ang(q)) * .95 - (.84 if s == 'L' else .5), .02, .05)
-            U.shell('Pauldron%s%d' % (s, i), body, r, (.38 if s == 'L' else .32) - i * .075, .12, [e.SLATE, e.SLATE, e.RUST][i] if s == 'L' else [e.RUST, e.IRON][i], (0, -1.7, z0 - .2), (2.1, 1.7, z1 + .3), .036, detail=dt)
+            U.shell('Pauldron%s%d' % (s, i), body, r, (.38 if s == 'L' else .32) - i * .075, .12, [e.SLATE, e.SLATE, e.RUST][i] if s == 'L' else [e.RUST, e.IRON][i], (0, -1.7, z0 - .2), (2.1, 1.7, z1 + .3), .030, detail=dt)
             for yy in (-.8, .8): stud(U, body, V3(2 * math.cos(yy * w), 2 * math.sin(yy * w), z0 + .3), V3(-math.cos(yy * w), -math.sin(yy * w), 0), .46 - (.06 if s == 'R' else 0) - i * .075, .05, e.IRON)
         if s == 'L':   # numeral stripes
             for j in range(2): U.shell('ShoulderMark', body, lambda q, j=j: poly(ang(q) * .95, q[:, 2], [(-.66 + j * .22, 2.88), (-.56 + j * .22, 2.88), (-.42 + j * .22, 3.36), (-.52 + j * .22, 3.36)], .01), .455, .02, e.BONE, (.3, -.8, 2.8), (2, .8, 3.7), .03, .01, 0, cover=False)
@@ -442,13 +483,13 @@ def armour(d):
         if s == 'L': stencil(U, body, '07', (1.75, .42, 3.05), (-.24, 1, 0), (0, 0, 1), (-1, -.24, 0), .455, .56, e.BONE)
         F = e.FA[s]; F.on(); fb = e.fArm(s)   # elbow cop and forearm guard
         F.shell('ElbowCop' + s, fb, lambda q: np.maximum(np.sqrt((q[:, 1] * 1.15) ** 2 + (q[:, 2] - LF) ** 2) - .54, -q[:, 0]), .15, .10, e.IRON, (0, -1, LF - .9), (1.5, 1, LF + .9), .045, detail=lambda q, d_, x: groove(x - .06 * ss(-np.hypot(q[:, 1], q[:, 2] - LF), -.26, -.18), np.hypot(q[:, 1], q[:, 2] - LF) - .33, .018, .04))
-        F.shell('ForearmGuard' + s, fb, lambda q: np.maximum(poly(np.arctan2(q[:, 1], q[:, 0]) * .75, q[:, 2], [(-.42, .72), (.42, .72), (.62, 1.7), (.45, 2.02), (-.45, 2.02), (-.62, 1.7)], .06), -q[:, 0]), .20, .10, e.SLATE if s == 'R' else e.RUST, (0, -1, .5), (1.4, 1, 2.2), .042, detail=lambda q, d_, x: groove(x, np.abs(q[:, 1]) - .2, .018, .04))
+        F.shell('ForearmGuard' + s, fb, lambda q: np.maximum(poly(np.arctan2(q[:, 1], q[:, 0]) * .75, q[:, 2], [(-.42, .72), (.42, .72), (.62, 1.7), (.45, 2.02), (-.45, 2.02), (-.62, 1.7)], .06), -q[:, 0]), .20, .10, e.SLATE if s == 'R' else e.RUST, (0, -1, .5), (1.4, 1, 2.2), .030, detail=lambda q, d_, x: groove(x, np.abs(q[:, 1]) - .2, .018, .04))
     # legs: knee guards, shin plates, one thigh plate
     for s, k in (('L', 1), ('R', -1)):
         S = e.SN[s]; S.on(); lb = e.fLeg(s); a = lambda q: np.arctan2(q[:, 1], q[:, 0]) * .85
         S.shell('Knee' + s, lb, lambda q: np.maximum(poly(a(q), q[:, 2], [(-.32, LS - .62), (.32, LS - .62), (.66, LS - .15), (.60, LS + .42), (.28, LS + .68), (-.28, LS + .68), (-.60, LS + .42), (-.66, LS - .15)], .08), -q[:, 0]), .22, .13, e.SLATE if s == 'L' else e.IRON, (0, -1.1, LS - .8), (1.7, 1.1, LS + .9), .045, detail=lambda q, d_, x: groove(x - .07 * ss(-poly(a(q), q[:, 2], [(-.24, LS - .32), (.24, LS - .32), (.34, LS + .2), (-.34, LS + .2)], .06), 0, .06), poly(a(q), q[:, 2], [(-.24, LS - .32), (.24, LS - .32), (.34, LS + .2), (-.34, LS + .2)], .06) - .1, .018, .04))
-        def cake(q, S=S, lb=lb, k=k): n = fbm(q * V3(1, 1, .7) + 5 * k, 1.5, 5); t = .17 * n - .05 + .07 * ss(q[:, 2], 2.2, .9) - .35 * ss(q[:, 0], .55, .1); g = lb(S.W(q)) - .24; return np.maximum(smax(g - t, .75 - q[:, 2], .05), .03 - t * .3) - .012 * vnoise(q, 8, 2)
-        sculpt('ShinSnow' + s, cake, (-1.6, -1.6, .6), (1.8, 1.6, 3.6), .045, e.SNOW)
+        def ct(q, S=S, k=k): n = fbm(q * V3(1, 1, .8) + 5 * k, 1.6, 5); return .13 * n + .01 - .26 * ss(S.W(q)[:, 2] + .5 * vnoise(q, 1.1, 3), 1.2, 2.1) - .30 * ss(q[:, 0], .35, -.1)
+        sculpt('ShinSnow' + s, lambda q, S=S, lb=lb: np.maximum(smax(lb(S.W(q)) - .25 - ct(q), .3 - q[:, 2], .05), .02 - ct(q)), (-1.6, -1.6, .2), (1.8, 1.6, 2.6), .045, e.DRIFT, extra=lambda q: {'thick': np.clip(ct(q), 0, 1)})
         S.shell('Shin' + s, lb, lambda q: np.maximum(poly(a(q), q[:, 2], [(-.36, 1.05), (.36, 1.05), (.62, 2.7), (.52, 3.4), (.22, 3.55), (-.22, 3.55), (-.52, 3.4), (-.62, 2.7)], .08), -q[:, 0]), .20, .11, e.SLATE, (0, -1.1, .8), (1.6, 1.1, 3.7), .045, detail=lambda q, d_, x: groove(x - .05 * ss(-(np.abs(a(q)) - .1), 0, .05), q[:, 2] - 1.55, .02, .05))
 
 def stud(R, body, p, d, off, r, mat):
@@ -488,31 +529,72 @@ def heater(e):
     e.sock = {'R': T.W(V3(c[0] - .02, c[1] - .32, c[2] + .74)), 'L': T.W(V3(c[0] - .08, c[1] + .86, c[2] - .2))}; d_ = e.torso; d_.sock = e.sock
 
 # ---------- clothing ----------
+def ridge(x): return np.sqrt(np.sin(np.pi * x) ** 2 + .012)   # round back, pinched valley: how heavy cloth folds
+def near(*pairs):
+    """Closest seam: distance to it and how far along it we are (for the stitches)."""
+    D = np.stack([np.abs(a) for a, _ in pairs]); i = D.argmin(0); return D.min(0), np.stack([b + 0 * a for a, b in pairs])[i, np.arange(D.shape[1])]
+
 def clothes(d):
-    e = NS(d); T = e.torso; kit.parent = e.root; quilt = lambda x, p, w=.10: np.exp(-(((x / p) % 1 - .5) * p / w) ** 2)
-    zt = lambda p: T.L(p)[:, 2]
+    e = NS(d); T = e.torso; Pl = e.pel; kit.parent = e.root; ZB = 10.55
+    def at(p):   # angle round the body, height, sideways distance
+        q = T.L(p); g = Pl.L(p); lowr = q[:, 2] < ZB; x = np.where(lowr, g[:, 0], q[:, 0]); y = np.where(lowr, g[:, 1], q[:, 1]); return np.arctan2(y, x), q[:, 2], x, y
+    hemz = lambda p, a: 6.02 + .16 * vnoise(np.stack([np.cos(a), np.sin(a), 0 * a], 1), 1.4, 3) + .34 * np.exp(-(a / .16) ** 2)
+    def seam(p):
+        a, z, x, y = at(p); up = z > ZB; back = (np.abs(a) > .85) & up & (z < 14.05) & (z > 11.15); qx = a * 1.9 / .62; far = 9 + 0 * a
+        return near((np.where((x > 0) , np.abs(y + .02) - .30, far), z), ((np.abs(a) - 1.78) * 1.9, z), (np.where(back, (np.abs((qx + .5) % 1 - .5)) * .62, far), z), (np.where(up & (np.abs(a) > .7), z - 14.10, far), a * 1.9), (p[:, 2] - hemz(p, a) - .27, a * 1.9), (np.where(~up & (np.abs(a) > 2.6), (np.pi - np.abs(a)) * 1.9, far), z))
+    def coat(p):
+        d0 = e.fTorso(p); near_ = np.abs(d0) < 1.7; out = d0.copy(); p = p[near_]
+        if not len(p): return out
+        d_ = d0[near_]; a, z, x, y = at(p); c = np.stack([np.cos(a), np.sin(a), z * .05], 1); t = np.clip((ZB - .1 - z) / 4.4, 0, 1); flat = ss(np.abs(y), .22, .70) * (x > 0) + (x <= 0)
+        ph = 9 * np.arctan2(y / 1.2, x) / (2 * np.pi) + .42 * vnoise(c, 1.5, 2) + .22 * vnoise(p, .30, 6); am = .74 + .50 * vnoise(c, 2.1, 5)
+        d_ = d_ - .10 * t - (t ** .75) * 1.35 * np.clip(am, .55, 1.1) * flat * (ridge(ph) - .62)
+        gat = np.exp(-(np.abs(z - ZB) / .42) ** 1.5); d_ = d_ - gat * .055 * flat * (ridge(a * 30 / (2 * np.pi) + .5 * vnoise(c, 3, 8)) - .6) + .05 * np.exp(-((z - ZB) / .24) ** 2)   # gathers at the belt
+        up = z > ZB; bl = np.exp(-((z - 11.25) / .50) ** 2) * up; d_ = d_ - bl * (.13 + .10 * flat * (ridge(5 * a / (2 * np.pi) + .55 * (z - 11) + .3 * vnoise(c, 2, 9)) - .6))
+        back = ss(np.abs(a), .80, .95) * ss(z, 11.35, 11.7) * ss(z, 14.10, 14.02); d_ = d_ - back * .085 * (ridge(a * 1.9 / .62) - .55)
+        d_ = d_ - .055 * ss(np.abs(y + .02), .33, .29) * (x > 0); hk = p[:, 2] - hemz(p, a); d_ = d_ - .055 * ss(hk, .29, .25)
+        sd, _ = seam(p); d_ = d_ + .030 * np.exp(-(sd / .034) ** 2) - .012 * fbm(p, 1.9, 3, 4); out[near_] = d_; return out
     def keep(p):
-        q = T.L(p); k = np.minimum(p[:, 2] - 6.75 - .10 * vnoise(p, 1.3, 3), 15.62 - q[:, 2])
-        for s in 'LR': u = unit(e.EL[s] - e.SH[s]); k = np.minimum(k, .72 - (p - e.SH[s]) @ u + 9 * (np.abs(q[:, 1]) < 1.5) + 9 * (q[:, 2] < 12.9))
-        slit = np.abs(e.pel.L(p)[:, 1] + .12) - .04 - .17 * np.maximum(9.6 - p[:, 2], 0); return np.minimum(k, np.maximum(slit, np.maximum(p[:, 2] - 9.6, -e.pel.L(p)[:, 0])))
-    def seams(p):
-        q = T.L(p); b = quilt(np.where(p[:, 2] < 10.1, p[:, 2] * 1.0, q[:, 2]) + .06 * vnoise(p, .8, 5), .78); return np.maximum(b * (np.abs(q[:, 2] - 10.55) > .1), np.exp(-((q[:, 2] - 10.55) / .35) ** 2))
-    def pins(p): q = T.L(p); return ((np.abs(q[:, 2] - 10.55) < .14) | (q[:, 2] > 15.45) | (keep(p) < .12) & (p[:, 2] > 12)) * 1.
-    lo = np.minimum.reduce([e.SH['L'], e.SH['R'], e.KN['L'], e.KN['R'], e.HP['L'], e.HP['R']]) - 2.2; hi = np.maximum.reduce([e.SH['L'], e.SH['R'], e.KN['L'], e.KN['R']]) + 2.2; lo[2] = 6.2; hi[2] = 16.6
-    coat = cloth('Parka', e.fTorso, lo, hi, .085, keep, seams, pins, e.PARKA, .12, grow=.20, tight=.06, pressure=1.2, gravity=1.0, press=lambda p: ss(T.L(p)[:, 2], 10.4, 11.2), frames=34, extra=tuck(e.fTorso))
-    objs = [coat]
+        q = T.L(p); a, z, x, y = at(p); k = np.minimum(p[:, 2] - hemz(p, a), 15.62 - q[:, 2])
+        for s in 'LR': u = unit(e.EL[s] - e.SH[s]); w_ = p - e.SH[s]; t_ = w_ @ u; k = np.minimum(k, .42 - t_ + 9 * ss(np.linalg.norm(w_ - np.outer(t_, u), axis=1), .84, 1.15))
+        return k
+    def cuv(p): a, z, x, y = at(p); sd, al = seam(p); return {'cu': a * 1.9, 'cv': z, 'sd': sd, 'al': al}
+    J = [e.SH['L'], e.SH['R'], e.KN['L'], e.KN['R'], e.HP['L'], e.HP['R']]; lo = np.minimum.reduce(J) - 2.6; hi = np.maximum.reduce(J) + 2.6; lo[2] = 5.4; hi[2] = 16.6; none = lambda p: 0 * p[:, 0]; T.coat = coat
+    co = cloth('Parka', coat, lo, hi, .058, keep, none, none, e.PARKA, .12, frames=0, thick=.09, sub=0, extra=tuck(e.fTorso), uv=cuv, curve=22); objs = [co]
+    kit.parent = e.root; sculpt('Lining', lambda p: np.maximum(6.7 - p[:, 2], np.minimum(np.minimum(e.fTorso(p), np.minimum(e.fArm('L')(p), e.fArm('R')(p))) + .20 + .75 * ss(p[:, 2], 10.6, 9.4), 9)), lo, hi, .13, e.LINING)
+    T.sleeve = {}
     for s in 'LR':
-        f = e.fArm(s); A = lambda p, s=s: e.along(p, e.SH[s], e.EL[s], e.WR[s]); p3 = np.stack([e.SH[s], e.EL[s], e.WR[s]])
-        sl = cloth('Sleeve' + s, lambda p, f=f: f(p) + .02, p3.min(0) - 1.3, p3.max(0) + 1.3, .08, lambda p: np.minimum(A(p) - .15, LA + LF - .1 - A(p)), lambda p: quilt(A(p) + .05 * vnoise(p, .9, 4), .72) * .9, lambda p: ((A(p) < .35) | (A(p) > LA + LF - .3)) * 1., e.PARKA, .12, grow=.24, tight=.05, pressure=1.0, gravity=.4, extra=tuck(lambda p, f=f: f(p) + .02)); objs.append(sl)
+        f = e.fArm(s); A = lambda p, s=s: e.along(p, e.SH[s], e.EL[s], e.WR[s]); p3 = np.stack([e.SH[s], e.EL[s], e.WR[s]]); o = unit(e.EL[s] - (e.SH[s] + e.WR[s]) / 2); nn = unit(np.cross(e.SH[s] - e.EL[s], e.WR[s] - e.EL[s])); sg = 1 if s == 'L' else -1
+        def pol(p, s=s, o=o, nn=nn, A=A):   # angle round the arm: 0 = point of the elbow, pi = inside of the bend
+            t = A(p); first = t < LA; a_, b_ = (e.SH[s], e.EL[s]), (e.EL[s], e.WR[s]); ax = np.where(first[:, None], unit(a_[1] - a_[0]), unit(b_[1] - b_[0])); r = p - np.where(first[:, None], a_[0], b_[0]); r = r - (r * ax).sum(1)[:, None] * ax
+            ou = o - (ax @ o)[:, None] * ax; ou /= np.linalg.norm(ou, axis=1)[:, None]; return t, np.arctan2(r @ nn, (r * ou).sum(1))
+        def sseam(p, pol=pol): t, a = pol(p); return near(((a - 1.25) * .7, t), (t - .72, a * .8), (np.where(np.abs(a) < 1.0, np.abs(np.hypot(a / .95, (t - LA) / .85) - 1) * .75, 9.), a * .8), (t - (LA + LF - .42), a * .6))
+        def slv(p, f=f, pol=pol, sseam=sseam, sg=sg):
+            d0 = f(p) + .02; m_ = np.abs(d0) < 1.; out = d0.copy(); p = p[m_]
+            if not len(p): return out
+            d_ = d0[m_]; t, a = pol(p); inn = ss(-np.cos(a), -.30, .75); w1 = .30 * vnoise(p, .9, 21)
+            comp = np.exp(-((t - LA) / .62) ** 2) * inn; d_ = d_ - comp * (.25 * (ridge((t - LA) / .37 + .35 * np.cos(a * 1.0) + w1) - .60) + .05)   # stacked folds inside the elbow
+            win = ss(t, .35, 1.0) * ss(t, LA + .15, LA - .7); mk = .4 + .6 * ss(vnoise(p, .55, 31 + sg), -.25, .30); d_ = d_ - win * (1 - inn * .5) * mk * .125 * (ridge(a * 3 / (2 * np.pi) + .34 * sg * t + .5 * w1) - .62)   # long pulls, shoulder to elbow
+            fo = ss(t, LA + .35, LA + .9) * ss(t, LA + LF - .5, LA + LF - 1.1); d_ = d_ - fo * .075 * (ridge(a / np.pi + .85 * (t - LA) * sg + w1) - .6)   # one lazy spiral down the forearm
+            cu = np.exp(-((t - (LA + LF - .75)) / .30) ** 2); d_ = d_ - cu * .10 * (ridge((t) / .30 + .25 * np.cos(a + 1) + w1) - .55)
+            sd, _ = sseam(p); d_ = d_ + .026 * np.exp(-(sd / .034) ** 2) - .012 * ss(np.abs(a), 1.0, .95) * (np.hypot(a / .95, (t - LA) / .85) < 1) - .010 * fbm(p, 2.0, 3, 8); out[m_] = d_; return out
+        def suv(p, pol=pol, sseam=sseam): t, a = pol(p); sd, al = sseam(p); return {'cu': a * .72, 'cv': t, 'sd': sd, 'al': al}
+        objs.append(cloth('Sleeve' + s, slv, p3.min(0) - 1.3, p3.max(0) + 1.3, .050, lambda p, A=A: np.minimum(A(p) + .22, LA + LF - .12 - A(p)), none, none, e.PARKA, .12, frames=0, thick=.07, sub=0, extra=tuck(lambda p, f=f: f(p) + .02), uv=suv, curve=22)); T.sleeve[s] = (objs[-1], slv)
         f = e.fLeg(s); p3 = np.stack([e.HP[s], e.KN[s], e.AN[s]]); Bp = lambda p, s=s: e.along(p, e.HP[s], e.KN[s], e.AN[s])
-        objs.append(cloth('Trouser' + s, f, p3.min(0) - 1.4, p3.max(0) + 1.4, .09, lambda p: np.minimum(Bp(p) - 1.0, LT + LS - .85 - Bp(p)), lambda p: sum(np.exp(-((Bp(p) - z) / .16) ** 2) for z in (LT + .25, LT + 1.4, *((LT - 1.5, LT - 2.65) if s == 'L' else ()))), lambda p: ((Bp(p) < 1.3) | (Bp(p) > LT + LS - 1.1)) * 1., e.PANTS, .20, grow=.36, tight=.10, frames=40, gravity=1.3, stiff=(16, .12), extra=tuck(f)))
-    kit.parent = e.root; bv = bvh_of(objs); bc = bvh_of([coat]); e.root['_'] = 0; T.bv = bv; T.legs = [o for o in objs if o.name.startswith('Trouser')]
+        objs.append(cloth('Trouser' + s, f, p3.min(0) - 1.6, p3.max(0) + 1.6, .09, lambda p: np.minimum(Bp(p) - 1.0, LT + LS - .85 - Bp(p)), lambda p: sum(np.exp(-((Bp(p) - z) / .16) ** 2) for z in (LT + .25, LT + 1.4)), lambda p: ((Bp(p) < 1.3) | (Bp(p) > LT + LS - 1.1)) * 1., e.PANTS, .20, grow=.34, tight=.10, frames=40, gravity=1.3, stiff=(16, .14), extra=tuck(f)))
+    kit.parent = e.root; bv = bvh_of(objs); bc = bvh_of([co]); T.bv = bv; T.legs = [o for o in objs if o.name.startswith('Trouser')]
+    # storm flap toggles: leather tabs with a brass peg
+    for z, R_, bz in ((9.75, Pl, 0), (8.85, Pl, 0), (7.95, Pl, 0), (14.75, T, 0)):
+        c = V3(4.0, .10, z)
+        for _ in range(60): c[0] -= max(min((coat(R_.W(c[None]))[0] - .03) * .6, .5), -.2)
+        n, _l = grad(lambda q: coat(R_.W(q)), c[None], .25); C = Rig('Toggle', R_.R @ frame(n[0]), R_.W(c), e.root); C.on()
+        sculpt('ToggleTab', lambda q: smax(box(q, Z3, (.035, .30, .085), None, .03), -(np.hypot(q[:, 1] - .20, q[:, 2]) - .03), .02) - .012 * np.exp(-((np.abs(q[:, 1]) - .24) / .03) ** 2), V3(-.15, -.4, -.2), V3(.2, .4, .2), .022, e.LEATH); tube('TogglePeg', (.06, -.19, -.13), (.06, -.19, .13), .040, e.BRASS, 14, bevel=.012)
+    kit.parent = e.root
     # torn field cloth hung from the belt
-    f2 = lambda p: e.fTorso(p) - .24; an = lambda p: np.arctan2(e.pel.L(p)[:, 1], e.pel.L(p)[:, 0])
+    f2 = lambda p: np.maximum(T.coat(p), e.fTorso(p) - .16) - .11; an = lambda p: np.arctan2(e.pel.L(p)[:, 1], e.pel.L(p)[:, 0])
     def kt(p):
-        a = an(p); rag = 6.0 + .55 * np.abs(vnoise(np.stack([a * 2.2, a * 0, a * 0], 1), 1.6, 9)) + .5 * (vnoise(np.stack([a * 9, a * 0, a * 0], 1), 1., 8) > .25) + .25 * vnoise(p, 3.5, 2)
-        k = np.minimum(np.minimum(a + 1.75, -.72 - a) * 1.5 + .12 * vnoise(p, 2.5, 6), np.minimum(p[:, 2] - rag, 10.45 - p[:, 2])); return np.minimum(k, np.maximum(vnoise(p, 1.9, 12) * -1 + .62, (p[:, 2] - 8.3)) * .5)
-    objs2 = [cloth('TornCloth', f2, (-3, -4.2, 5.6), (3.2, 1.5, 11), .085, kt, lambda p: 0 * p[:, 0], lambda p: (p[:, 2] > 10.2) * 1., e.TORN, .30, grow=.12, frames=34, gravity=1.4, thick=.03, stiff=(14, .15), wind=(-.5, -1, .1, 120))]
+        a = an(p); rag = 5.6 + .9 * np.abs(vnoise(np.stack([a * 2.2, a * 0, a * 0], 1), 1.6, 9)) + .5 * (vnoise(np.stack([a * 9, a * 0, a * 0], 1), 1., 8) > .25) + .25 * vnoise(p, 3.5, 2)
+        k = np.minimum(np.minimum(a + 1.85, -.66 - a) * 1.5 + .12 * vnoise(p, 2.5, 6), np.minimum(p[:, 2] - rag, 10.45 - p[:, 2])); return np.minimum(k, np.maximum(vnoise(p, 1.9, 12) * -1 + .74, (p[:, 2] - 8.3)) * .5)
+    objs2 = [cloth('TornCloth', f2, (-3, -4.2, 5.6), (3.2, 1.5, 11), .085, kt, lambda p: 0 * p[:, 0], lambda p: (p[:, 2] > 10.2) * 1., e.TORN, .30, grow=.12, frames=34, gravity=1.4, thick=.03, stiff=(14, .15), wind=(-.6, -1, .0, 45))]
     gear(e, bv, bc)
 
 def gear(e, bv, bc):
@@ -523,21 +605,26 @@ def gear(e, bv, bc):
         strap('Harness', [W(1.75, .80 * k, 14.55), W(1.2, .85 * k, 15.3), W(.3, .92 * k, 15.75), W(-.6, .9 * k, 15.6), W(-1.4, .85 * k, 14.7), W(-1.7, .8 * k, 13.8)], .34, .05, e.WEB, bc, .05)
         strap('RibStrap', [W(1.5, 1.25 * k, 13.1), W(.7, 1.9 * k, 12.75), W(-.3, 2.0 * k, 12.6), W(-1.2, 1.4 * k, 12.6)], .26, .045, e.WEB, bc, .04)
         T.on(); tube('Buckle', (.62, 1.87 * k, 12.78), (.62, 1.98 * k, 12.78), .01, e.IRON, 6); kit.parent = e.root
-        S = e.SN[s]; F = e.FA[s]; f = e.fLeg(s); lb = bv
+        S = e.SN[s]; F = e.FA[s]; lb = bvh_of(T.legs)
         for z, w in ((LS - .25, .24), (2.85, .22), (1.45, .22)): strap('LegStrap', [tuple(S.W(V3(1.15 * math.cos(a), 1.15 * math.sin(a), z + .05 * math.cos(a)))) for a in np.linspace(.0, 2 * math.pi, 10, False)], w, .045, e.WEB, lb, .035, True)
-        for z, w in ((LF - .02, .2), (1.05, .18), (1.75, .18)): strap('ArmStrap', [tuple(F.W(V3(.9 * math.cos(a), .9 * math.sin(a), z))) for a in np.linspace(0, 2 * math.pi, 10, False)], w, .04, e.WEB, lb, .03, True)
-    H = e.TH['L']; bl = bvh_of(e.torso.legs)
-    for z in (1.0, 1.55): strap('ThighStrap', [tuple(H.W(V3(1.4 * math.cos(a), 1.4 * math.sin(a), z))) for a in np.linspace(0, 2 * math.pi, 12, False)], .20, .05, e.LEATH, bl, .04, True)
+        so, sf = T.sleeve[s]; sb = bvh_of([so]); lb = bvh_of(T.legs)
+        for z, w in ((LF - .02, .2), (.98, .17), (1.80, .17)):
+            strap('ArmStrap', [tuple(F.W(V3(.7 * math.cos(a), .7 * math.sin(a), z))) for a in np.linspace(0, 2 * math.pi, 12, False)], w, .035, e.WEB, sb, -.012, True, smooth=5)
+            if z < 2: buckle(e, F, sf, 1.15 * k, z, w)
     # belt buckle and pouches, each sagging its own way
     T.on(); b = V3(1.9, .1, 10.55)
     for _ in range(30): b[0] -= (e.fTorso(T.W(b[None]))[0] - .02) * .7
     sculpt('BeltBuckle', lambda q: smax(box(q, b, (.09, .40, .30), None, .06), -box(q, b + V3(.09, 0, 0), (.05, .28, .18), None, .04), .02), b - .55, b + .55, .03, e.BRASS)
     for i, (a, w, h, dz, m) in enumerate([(38, .40, .50, 0, 'CANVAS'), (66, .34, .44, .03, 'LEATH'), (98, .42, .56, -.02, 'CANVAS'), (-40, .32, .42, 0, 'LEATH'), (-150, .46, .5, 0, 'CANVAS'), (150, .5, .46, 0, 'CANVAS')]):
         R = rotz(a); c = V3(*(R @ V3(2.4, 0, 0))) + V3(0, 0, 10.28 + dz)
-        for _ in range(40): c -= (R @ V3(1, 0, 0)) * (e.fTorso(T.W(c[None]))[0] - .30) * .7
+        for _ in range(40): c -= (R @ V3(1, 0, 0)) * (e.fTorso(T.W(c[None]))[0] - .36) * .7
         P = Rig('Pouch', T.R @ R @ rotx((-1) ** i * 3), T.W(c), e.root); P.on()
         pouch(e, w, h, n=i * 3 + 1, m=getattr(e, m))
-    R = rotz(62); c = R @ V3(1.18, 0, 0) + V3(0, 0, 1.28); P = Rig('ThighPouch', H.R @ R, H.W(c), e.root); P.on(); pouch(e, .36, .52, 23, e.LEATH)
+
+def buckle(e, R_, f, a, z, w):
+    d = V3(math.cos(a), math.sin(a), 0); c = d * 1.6 + V3(0, 0, z)
+    for _ in range(60): c = c - d * np.clip((f(R_.W(c[None]))[0] - .035) * .6, -.2, .4)
+    B = Rig('Buckle', R_.R @ frame(d), R_.W(c), e.root); B.on(); sculpt('StrapBuckle', lambda q: np.minimum(smax(box(q, Z3, (.030, .13, w * .5 + .055), None, .02), -box(q, Z3, (.1, .085, w * .5 + .005), None, .02), .015), box(q, V3(.012, 0, 0), (.016, .016, w * .5 + .03), None, .01)), V3(-.1, -.2, -.25), V3(.1, .2, .25), .016, e.BRASS); kit.parent = e.root
 
 def pouch(e, w, h, n, m):
     if 1:
@@ -573,12 +660,17 @@ def helmet(d):
     sh('CheekR', lambda q: np.maximum(poly(*xz(q), [(.10, -1.0), (.7, -1.12), (1.5, -1.0), (1.5, -.30), (.7, -.26), (.2, -.45)], .06), q[:, 1] + .40), .06, .10, e.IRON, (-.2, -1.4, -1.4), (1.7, 0, .1))
     # temple plate that carries the off-side sensor
     sh('SensorMount', lambda q: np.maximum(poly(q[:, 1], q[:, 2], [(-1.4, -.18), (-.12, -.18), (-.06, .02), (-.06, .42), (-.25, .62), (-1.4, .62)], .06), .15 - q[:, 0]), .06, .10, e.SLATE, (0, -1.4, -.4), (1.6, .1, .8))
-    u = unit(V3(1, -.16, -.02)); p = V3(.98, -.50, .20); A = lambda t: tuple(p + u * t)
-    tube('SensorBarrel', A(0), A(.42), .33, e.IRON, 48, bevel=.03); tube('SensorBarrel2', A(.40), A(.56), .29, e.IRON, 48, inner=.235, bevel=.02); tube('SensorRing', A(.54), A(.62), .305, e.BRASS, 48, inner=.235, bevel=.015)
-    for i in range(4): tube('SensorStep', A(.40 + i * .035), A(.43 + i * .035), .25, (e.IRON, e.BRASS)[i % 2], 48, inner=.075 + i * .042, bevel=.006)
-    tube('SensorPupil', A(.36), A(.405), .12, e.GLASS, 32, bevel=.02); lc = p + u * .22; sculpt('SensorLens', lambda q: smax(np.linalg.norm(q - lc, axis=1) - .40, smax(np.linalg.norm(np.cross(q - p, u), axis=1) - .24, .535 - (q - p) @ u, .01), .01), p + u * .5 - .35, p + u * .5 + .35, .018, e.CLEAR)
-    for i in range(8): a = i * math.pi / 4; n1 = unit(np.cross(u, V3(0, 0, 1))); n2 = np.cross(n1, u); o = n1 * math.cos(a) * .27 + n2 * math.sin(a) * .27; tube('SensorBolt', tuple(p + u * .61 + o), tuple(p + u * .635 + o), .022, e.IRON, 6, bevel=0)
-    tube('AuxLens', (.95, -.86, .42), (1.18, -.94, .42), .10, e.IRON, 24, bevel=.02); tube('AuxGlass', (1.17, -.936, .42), (1.19, -.943, .42), .07, e.GLASS, 24, bevel=0)
+    Q = Rig('Sensor', H.R @ rotz(-7), H.W(V3(1.04, -.66, .20)), e.root); Q.on()   # squared, hooded sensor head; no porthole
+    def house(q):
+        g_ = .035 * q[:, 0]; x = smax(box(q * V3(1, 1, 1), V3(.10, 0, 0), (.34, .235, .205), None, .05) + g_, (q[:, 0] - .36 - .55 * q[:, 2]) * .87, .03)   # face raked back under the hood
+        x = np.minimum(x, smax(np.abs(box(q, V3(.16, 0, .0), (.40, .262, .232), None, .06)) - .020, np.maximum(.02 - q[:, 2] - .22 * q[:, 0] + .05, q[:, 0] - .54), .015)); x = smax(x, -box(q, V3(.40, 0, -.005), (.24, .160, .120), None, .03), .015)
+        for i in range(3): x = smax(x, -box(q, V3(-.02 + i * .075, -.24, -.06), (.016, .03, .085), None, .01), .01)
+        return x
+    sculpt('SensorHouse', house, (-.35, -.35, -.35), (.65, .35, .35), .016, e.IRON)
+    for i in range(2): sculpt('SensorStep', lambda q, i=i: smax(np.abs(q[:, 0] - .19 - i * .035) - .012, -box(q * V3(0, 1, 1), Z3, (1, .110 + i * .024, .074 + i * .022), None, .02), .01) if 0 else np.maximum(np.maximum(np.abs(q[:, 0] - .19 - i * .035) - .012, box(q * V3(0, 1, 1), Z3, (1, .160, .120), None, .02)), -box(q * V3(0, 1, 1), Z3, (1, .105 + i * .024, .066 + i * .024), None, .02)), (.1, -.2, -.2), (.3, .2, .2), .016, e.IRON)
+    sculpt('SensorGlass', lambda q: smax(box(q, V3(.13, 0, 0), (.06, .150, .110), None, .02), np.linalg.norm(q - V3(-.55, 0, 0), axis=1) - .735, .01), (0, -.2, -.2), (.3, .2, .2), .016, e.GLASS)
+    for y in (-.205, .205): tube('SensorScrew', (.30, y, -.165), (.345, y, -.165), .022, e.STEELS, 10, bevel=.005)
+    H.on()
     wire('SensorCable', [(1.0, -.80, .05), (.75, -1.15, .02), (.35, -1.25, .15), (.1, -1.22, .05), (-.05, -1.2, -.1)], .035, e.RUBBER)
     # breather: blunt cast muzzle with slots and two hose ports set at different heights
     c = V3(1.12, -.02, -.72)
@@ -614,12 +706,15 @@ def helmet(d):
     sculpt('NeckRing', lambda q: smax(np.abs(np.hypot(q[:, 0] + .05, q[:, 1]) - .98) - .09, np.abs(q[:, 2] + 1.24) - .08, .04), (-1.4, -1.3, -1.5), (1.3, 1.3, -1.0), .035, e.IRON)
 
 # ---------- boots ----------
+def sole2d(q, k):
+    """Outline of the boot sole seen from above; the footprints use it too."""
+    w = .56 + .10 * ss(q[:, 0], .2, 1.2) - .05 * ss(q[:, 0], -.2, -.8); x = np.maximum(np.abs(q[:, 0] - .58) - (1.42 - w), 0); return np.hypot(x, (q[:, 1] - .07 * k * ss(q[:, 0], .2, 1.6))) - w
+
 def boots(d):
     e = NS(d)
     for s, k in (('L', 1), ('R', -1)):
         F = e.FT[s]; F.on(); up = F.L(e.KN[s][None])[0]; up = unit(up); sh = lambda q: cone(q, V3(0, 0, .1), up * 2.0, .72, .86)
-        def out(q, g=0):   # sole outline
-            w = .56 + .10 * ss(q[:, 0], .2, 1.2) - .05 * ss(q[:, 0], -.2, -.8); x = np.maximum(np.abs(q[:, 0] - .58) - (1.42 - w), 0); return np.hypot(x, (q[:, 1] - .07 * k * ss(q[:, 0], .2, 1.6)) ) - w - g
+        out = lambda q, g=0: sole2d(q, k) - g
         def upper(q):
             x = smin(ell(q, V3(1.10, .06 * k, -.50), (1.10, .67, .46)), cone(q, V3(-.25, 0, -.35), V3(.1, 0, .2), .64, .70), .5); x = smin(x, cone(q, V3(.1, 0, .15), V3(1.15, 0, -.38), .64, .44), .4); x = smin(x, sh(q), .4); x = smax(x, -q[:, 2] - .72, .05); x = smax(x, q @ up - 1.95, .06)
             cr = np.sin((q[:, 0] * .8 - q[:, 2] * 1.1) * 11 + 2 * vnoise(q, 1.5, 3)) * np.exp(-((q[:, 0] - .75) / .5) ** 2 - ((q[:, 2] - .1) / .5) ** 2); return x - .03 * cr - .05 * fbm(q + k * 5, 1.5, 3) * ss(q[:, 2], -.6, 0)
@@ -638,11 +733,9 @@ def boots(d):
         # crampon teeth
         for x in (1.75, 1.2, -.55):
             for y in (-.5, .5): tube('Crampon', (x, y, -.78), (x + (.12 if x > 1.5 else 0), y * 1.05, -1.08), .075, e.IRON, 4, r1=.012, bevel=0)
-        # packed snow on the toe, in the straps and along the welt
-        sn = lambda q: np.maximum(upper(q) - .085 - .13 * fbm(q + 7 * k, 1.7, 4), -.9 - q[:, 2]) + .20 * ss(-(np.maximum(.35 - (q[:, 2] + .55) * -1.0 * 0 - .9 * (q[:, 2] < -.25), 0)), 0, 1)
-        def pk(q):
-            n = fbm(q + 11 * k, 1.5, 4); g = np.maximum(upper(q), -1); t = .18 * n - .012 + .10 * ss(-q[:, 2], .25, .8) - .30 * ss(q[:, 2], .0, .9) - .10 * ss(q[:, 0], .6, -.4); return np.maximum(smax(g - t, -1.0 - q[:, 2], .05), .02 - t * .3) - .015 * vnoise(q, 7, 2)
-        sculpt('BootSnow' + s, pk, (-1.4, -1.4, -1.1), (2.7, 1.4, 1.2), .05, e.SNOW)
+        # wet snow caked on the leather, thinning out towards mid shin
+        ct = lambda q: .035 * fbm(q + 11 * k, 1.5, 5) + .062 - .16 * ss(q[:, 2] + .45 * vnoise(q, 1.5, 4) + .15 * vnoise(q, 5, 7), .10, .95)
+        sculpt('BootSnow' + s, lambda q: np.maximum(smax(upper(q) - .03 - ct(q), -.95 - q[:, 2], .05), .02 - ct(q)), (-1.5, -1.5, -1.1), (2.8, 1.5, 2.4), .045, e.DRIFT, extra=lambda q: {'thick': np.clip(ct(q), 0, 1)})
 
 # ---------- life-support pack ----------
 def pack(d):
@@ -667,65 +760,83 @@ def pack(d):
         sp = np.abs(((r / .11 - a / (2 * math.pi)) % 1) - .5) * .11; return smax(x, -np.maximum(.030 - sp, 0) * 0 - (-(np.maximum(sp - .018, 1.38 - np.abs(y)))) * -1, .02) if False else np.maximum(x, -np.maximum(sp - .014, 1.36 - np.abs(y)))
     sculpt('Bedroll', roll, (-2.9, -1.75, 10.5), (-1.4, 1.75, 12), .04, e.CANVAS)
     for y in (-.75, .75): strapped = [(-2.15 + .56 * math.cos(a), y, 11.25 + .56 * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 16, False)]; strap('RollStrap', strapped, .20, .04, e.LEATH, None, .0, True, smooth=0)
-    tube('PackAerialFoot', (-2.3, .85, 14.75), (-2.3, .85, 15.05), .10, e.IRON, 16, bevel=.02); wire('PackAerial', [(-2.3, .85, 15.0), (-2.35, .87, 16.3), (-2.45, .9, 17.7), (-2.75, .95, 19.3)], .02, e.IRON)
+    tube('PackAerialFoot', (-2.3, .85, 14.75), (-2.3, .85, 15.05), .10, e.IRON, 16, bevel=.02); wire('PackAerial', [(-2.3, .85, 15.0), (-2.35, .87, 16.3), (-2.42, .89, 17.7), (-2.6, .92, 19.6)], .034, e.IRON); pennant(e)
     tube('PackLamp', (-2.62, .30, 14.45), (-2.72, .30, 14.45), .075, e.IRON, 20); tube('PackLED', (-2.71, .30, 14.45), (-2.735, .30, 14.45), .045, e.LED, 16, bevel=0)
     # snow settled on top
     sculpt('PackSnow', lambda q: smax(smax(f(q) - .22 - .10 * fbm(q, 1.6, 4), 14.72 - q[:, 2] + .16 * vnoise(q, 1.1, 6), .05), -(f(q) + .05), .02), (-3.2, -1.4, 14.3), (-1.2, 1.4, 15.4), .05, e.SNOW)
 
+def pennant(e):
+    """Squad pennant on the pack aerial: the one big patch of red you can spot across the ice."""
+    n, m = 90, 46; V, F, ed = [], [], []; rng = np.random.default_rng(2); jag = np.interp(np.arange(m), np.linspace(0, m - 1, 14), rng.uniform(-.22, .10, 14)) + .10 * np.sign(np.sin(np.arange(m) * 1.9)) * (rng.random(m) > .5)
+    for j in range(m):
+        t = j / (m - 1); L = 3.3 * (1 - .42 * abs(t - .5) * 2 * 0) * (.78 + .22 * abs(2 * t - 1)) + jag[j]
+        for i in range(n):
+            u = i / (n - 1) * L; sag = .10 * u * u * .5; z = 19.35 - 1.75 * t + .10 * (1 - t) * 0 - sag * (.5 + .5 * t); w = min(1, u / .5); x = -2.42 - (z - 17.7) * .09 - u * .45; y = .89 + (z - 17.7) * .015 + w * (.20 * math.sin(u * 3.1 - t * 1.4) + .07 * math.sin(u * 7.3 + t * 3)) + u * .86; V.append((x, y, z)); ed.append(.9 if j in (0, m - 1) or i > n - 3 else 0)
+    F = [(j * n + i, j * n + i + 1, (j + 1) * n + i + 1, (j + 1) * n + i) for j in range(m - 1) for i in range(n - 1) if not (i > 60 and ((j - 30) / 3.0) ** 2 + ((i - 72) / 5.0) ** 2 < 1)]
+    V = np.array(V); o = mesh('Pennant', V, F, e.TORN, {'edge': np.array(ed), 'cav': np.clip(-np.sin(V[:, 0] * 3.4) * .25, 0, 1)}); o.modifiers.new('t', 'SOLIDIFY').thickness = .02
+    for t in (.02, .5, .97): z = 19.35 - 1.75 * t; x = -2.42 - (z - 17.7) * .09; y = .89 + (z - 17.7) * .015; tube('PennantTie', (x, y, z - .05), (x, y, z + .05), .055, e.WEB, 12, bevel=.01)
+
 # ---------- gloved hands on the gun ----------
 def hands(d):
     e = NS(d); G = e.gunr
-    def chain(q, P, r0, r1):
-        x = None; n = len(P) - 1
-        for i in range(n): c = cone(q, V3(*P[i]), V3(*P[i + 1]), r0 + (r1 - r0) * i / n, r0 + (r1 - r0) * (i + 1) / n); x = c if x is None else smin(x, c, .05)
-        for P_ in P[1:-1]: g = np.linalg.norm(q - V3(*P_), axis=1); x = x - .012 * np.exp(-(g / .13) ** 2) + .010 * np.exp(-((g - .125) / .022) ** 2)
+    def chain(q, P, r0, r1, o):
+        """One gloved finger: slim bones, a fuller knuckle, a crease in the bend and a seam down each side."""
+        x = None; n = len(P) - 1; P = [V3(*a) for a in P]
+        for i in range(n):
+            ra, rb = r0 + (r1 - r0) * i / n, r0 + (r1 - r0) * (i + 1) / n; c = cone(q, P[i], P[i + 1], ra, rb); t = unit(P[i + 1] - P[i]); sd = unit(np.cross(t, o)); oo = np.cross(sd, t); hgt = (q - P[i]) @ oo
+            c = c + .007 * np.exp(-((hgt + .01) / .012) ** 2); x = c if x is None else smin(x, c, .035)
+        for i in range(1, n): g = np.linalg.norm(q - P[i], axis=1); b = unit(unit(P[i] - P[i - 1]) - unit(P[i + 1] - P[i])); x = x - .013 * np.exp(-((np.linalg.norm(q - P[i] - b * r0 * .8, axis=1)) / .075) ** 2) + .010 * np.exp(-(((q - P[i]) @ unit(P[i + 1] - P[i - 1])) / .014) ** 2) * (g < r0 * 1.7) * ((q - P[i]) @ b < .02)
         return x
-    def glove(q, fingers, palm, wrist, el, seed):
-        x = palm(q); 
-        fs_ = None
-        for F, r0, r1 in fingers: c_ = chain(q, F, r0, r1); fs_ = c_ if fs_ is None else smin(fs_, c_, .022)
-        x = smin(x, fs_, .13)
-        u = unit(el - wrist); x = smin(x, cone(q, wrist, wrist + u * .5, .34, .42), .30); return x - .012 * fbm(q + seed, 3.0, 3) - .012 * ss(np.abs(vnoise(q * V3(.6, 1, 1) + seed, 5, 2)), .12, .0)
-    gz = [-.15, -.405, -.645]; gx = lambda z: -.60 - (.0 - z) * .30
-    fr = [([(-.98, -.30, .06), (-.60, -.30, .10), (-.22, -.27, .12), (.06, -.23, .13)], .128, .104)]
-    for i, z in enumerate(gz): x = gx(z); fr.append(([(x - .20, -.34, z - .02), (x + .13, -.27, z), (x + .15, .10, z - .02), (x - .10, .25, z - .05), (x - .22, .25, z - .06)], .128 - .006 * i, .106 - .004 * i))
-    fr.append(([(-1.28, -.18, -.12), (-1.16, .10, .10), (-.90, .27, .10), (-.60, .27, .02)], .19, .125))
-    fl = []
-    for i, x in enumerate((2.82, 2.555, 2.29, 2.04)): fl.append(([(x - .05, .10, -.10), (x, -.20, -.06), (x + .01, -.33, .16), (x, -.27, .36), (x, -.22, .42)], .130 - .006 * max(0, i - 1), .106 - .004 * max(0, i - 1)))
-    fl.append(([(1.95, .36, -.16), (2.15, .40, .06), (2.42, .33, .22), (2.68, .27, .30)], .19, .125))
-    palms = {'R': lambda q: smin(box(q, V3(-1.04, -.33, -.27), (.27, .15, .40), frame((1, .25, .28)), .13), box(q, V3(-1.27, -.24, -.30), (.20, .20, .34), frame((1, .1, .25)), .14), .15),
-             'L': lambda q: smin(box(q, V3(2.34, .16, -.12), (.52, .32, .14), frame((1, -.12, .10)), .12), box(q, V3(2.0, .34, -.24), (.32, .24, .20), frame((1, -.4, .3)), .14), .2)}
+    xf = lambda z: -.53 + .33 * (z - .06)
+    fr = [([(-.93, -.27, -.03), (-.54, -.262, .075), (-.17, -.238, .100), (.05, -.232, .098)], .106, .086)]
+    for i, z in enumerate((-.300, -.505, -.700)): x = xf(z); fr.append(([(x - .30, -.27, z + .03), (x + .055, -.235, z + .01), (x + .085, .06, z - .01), (x - .13, .200, z - .03)], .106 - .005 * i, .088 - .004 * i))
+    fr.append(([(-1.17, -.10, -.18), (-1.02, .165, .0), (-.80, .225, .045), (-.60, .222, .05)], .135, .098))
+    fl = [([(x, .08, -.015), (x + .01, -.195, .035), (x + .015, -.262, .185), (x + .01, -.238, .300)], .106 - .004 * max(0, i - 1), .088 - .004 * max(0, i - 1)) for i, x in enumerate((2.800, 2.585, 2.370, 2.165))]
+    fl.append(([(2.02, .33, -.06), (2.14, .335, .10), (2.36, .275, .205), (2.56, .240, .270)], .135, .096))
+    tilt = np.stack([V3(.95, 0, -.31), V3(0, 1, 0), V3(.31, 0, .95)], 1)
+    palms = {'R': lambda q: smin(box(q, V3(-.97, -.235, -.40), (.21, .105, .37), tilt, .095), ell(q, V3(-1.13, -.12, -.33), (.16, .19, .33), tilt), .12),
+             'L': lambda q: smin(box(q, V3(2.44, .15, .035), (.46, .25, .115), None, .10), ell(q, V3(2.06, .27, -.03), (.30, .22, .17)), .14)}
+    def solid(q, s):   # the parts of the gun the hand must not sink into
+        if s == 'R': return np.minimum(np.minimum(cone(q * V3(.66, 1, 1), V3(-.72 * .66, 0, .02), V3(-.95 * .66, 0, -.74), .110, .122), box(q, V3(-.05, 0, .135), (1.05, .128, .105), None, .02)), box(q, V3(0, 0, .46), (1.2, .186, .23), None, .03))
+        return np.minimum(cyl(q, V3(1.5, 0, .262), V3(3.4, 0, .262), .078), cyl(q, V3(1.62, 0, .5), V3(3.2, 0, .5), .225))
     for s, k in (('R', -1), ('L', 1)):
-        G.on(); w = G.L(e.WR[s][None])[0]; el = G.L(e.EL[s][None])[0]; u = unit(el - w); fs = fr if s == 'R' else fl; f = lambda q: glove(q, fs, palms[s], w, el, 3 if s == 'R' else 8); c = V3(-.9, 0, -.3) if s == 'R' else V3(2.3, .1, -.1)
-        lo, hi = np.minimum(c - V3(.75, .8, .75), w - .5), np.maximum(c + V3(1.15, .8, .85), w + .5); sculpt('Glove' + s, f, lo, hi, .026, e.LEATH)
-        # stitched pads over the finger bones and a plate across the back of the hand
-        out = V3(.25, -1, 0) if s == 'R' else V3(0, -.55, -1)
-        for F, r0, r1 in fs[:-1]:
-            for j in (0, 1):
-                a_, b_ = V3(*F[j]), V3(*F[j + 1]); o_ = unit(out) if j == 0 or s == 'R' and F is fs[0][0] else unit(V3(1, -.25, 0) if s == 'R' else V3(0, -1, -.15)); m0, m1 = a_ + (b_ - a_) * .24, a_ + (b_ - a_) * .74; r_ = r0 + .014
-                pad = lambda q, m0=m0, m1=m1, r_=r_, o_=o_: smax(cone(q, m0, m1, r_ + .012, r_ + .006), .055 - (q - m0) @ o_, .03); mm = (m0 + m1) / 2; sculpt('FingerPad' + s, pad, mm - .36, mm + .36, .022, e.RUBBER)
-        bp, nr = (V3(-1.06, -.33, -.28), unit(V3(.22, -1, 0))) if s == 'R' else (V3(2.32, .20, -.12), unit(V3(0, .35, -1)))
-        kp = lambda q: smax(np.abs(palms[s](q) - .045) - .032, np.maximum(np.linalg.norm(np.cross(q - bp, nr) * (V3(1, 1, 1)), axis=1) - .25, .02 - (q - bp) @ nr), .025); sculpt('HandPlate' + s, kp, bp - .55, bp + .55, .024, e.IRON)
-        # wrist and palm wrapped in cloth strips
-        C = Rig('Cuff', np.asarray(G.R) @ frame(u), e.WR[s], e.root); C.on()
+        G.on(); w = G.L(e.WR[s][None])[0]; el = G.L(e.EL[s][None])[0]; u = unit(el - w); fs = fr if s == 'R' else fl; outd = [V3(.3, -1, 0)] * 4 + [V3(-.3, .6, .8)] if s == 'R' else [V3(0, -.8, -.6)] * 4 + [V3(0, 1, .2)]; root_ = V3(-1.16, -.20, -.44) if s == 'R' else V3(2.06, .26, -.04)
+        def raw(q, s=s, fs=fs, w=w, u=u, outd=outd, root_=root_):
+            x = None
+            for (F, r0, r1), o_ in zip(fs, outd): c_ = chain(q, F, r0, r1, o_); x = c_ if x is None else smin(x, c_, .012)
+            pm = palms[s](q); ln = (q - V3(-.97, -.235, -.40)) @ tilt[:, 2] if s == 'R' else q[:, 0] - 2.38; pm = pm + .014 * np.minimum(np.exp(-((np.abs(ln) - .105) / .016) ** 2), 1) - .012 * np.exp(-(ln / .06) ** 2); x = smin(pm, x, .06); x = smin(x, cone(q, root_, w, .20, .27), .16); x = smin(x, cone(q, w, w + u * .5, .27, .34), .12); return x
+        def glove(q, raw=raw, s=s): return smax(raw(q) - .005 * fbm(q, 4, 2, 5), .006 - solid(q, s), .02)
+        P_ = np.array([p for F, *_ in fs for p in F]); lo, hi = np.minimum(P_.min(0) - .25, w - .45), np.maximum(P_.max(0) + .25, w + .45); sculpt('Glove' + s, glove, lo, hi, .0165, e.GLOVE, e=.03)
+        # suede palm patch, ribbed knuckle guard, short pads on the first finger bones
+        n_ = V3(0, 1, 0) if s == 'R' else V3(0, 0, 1); kc = np.mean([V3(*F[0]) * .55 + V3(*F[1]) * .45 for F, *_ in fs[(1 if s == 'R' else 0):4]], 0); ax = tilt if s == 'R' else np.eye(3); on_ = unit(V3(.25, -1, 0)) if s == 'R' else unit(V3(0, -.45, -1))
+        def kn(q, raw=raw, kc=kc, ax=ax, on_=on_, s=s):
+            l = (q - kc) @ ax; a_, b_ = (l[:, 0], l[:, 2]) if s == 'R' else (l[:, 1], l[:, 0]); r = poly(a_, b_, [(-.12, -.33), (.10, -.33), (.13, 0), (.10, .33), (-.12, .33)] if s == 'R' else [(-.11, -.40), (.11, -.40), (.13, 0), (.11, .40), (-.11, .40)], .03); bar = kc + on_ * .015; sp = ax[:, 2] if s == 'R' else V3(1, 0, 0); x = smax(np.abs(smin(raw(q), cone(q, bar - sp * .30, bar + sp * .30, .125, .125), .10) - .022) - .024, np.maximum(r, .04 - (q - kc) @ on_), .015); return x + .012 * np.exp(-((np.abs(a_) - .04) / .012) ** 2)
+        sculpt('KnuckleGuard' + s, kn, kc - .55, kc + .55, .0165, e.RUBBER)
+        for (F, r0, r1), o_ in list(zip(fs, outd))[:4]:
+            a_, b_ = V3(*F[1]), V3(*F[2]); t = unit(b_ - a_); oo = unit((V3(1, -.2, 0) if s == 'R' and F is not fs[0][0] else V3(0, -1, 0))); oo = unit(oo - t * (oo @ t)); m0, m1 = a_ + (b_ - a_) * .30, a_ + (b_ - a_) * .78; mm = (m0 + m1) / 2
+            sculpt('FingerPad' + s, lambda q: smax(cone(q, m0, m1, r0 + .010, r0 + .004), .045 - (q - m0) @ oo, .02), mm - .3, mm + .3, .018, e.PALM)
+        # gauntlet cuff worn over the sleeve: rolled edge, seam, strap and buckle
+        C = Rig('Cuff', np.asarray(G.R) @ frame(u), e.WR[s], e.root); C.on(); a = lambda q: np.arctan2(q[:, 2], q[:, 1])
         def cuff(q):
-            a = np.arctan2(q[:, 2], q[:, 1]); t = q[:, 0] + .05 * vnoise(q, 1.6, 7); y = (t / .21 + a / (2 * math.pi)) % 1; r = .40 + .15 * ss(q[:, 0], 0, 1.0) + .045 * y - .02 * ss(y, .93, 1) + .02 * fbm(q, 3.2, 3) + .006 * np.sin(a * 26 + 6 * vnoise(q, 2, 3)); return smax(np.hypot(q[:, 1], q[:, 2]) - r, np.abs(q[:, 0] - .42) - .62 - .03 * vnoise(q, 4, 3), .05)
-        sculpt('WristWrap' + s, cuff, (-.4, -.8, -.8), (1.25, .8, .8), .032, e.WRAP)
-        sweep('WrapEnd', [(.35, .1, -.50), (.36, .16, -.66), (.30, .12, -.92), (.38, .2, -1.2)], lambda t, l: .035 * (1 - .4 * t), e.WRAP, 8)
+            r = .330 + .20 * ss(q[:, 0], .05, .95) + .012 * np.sin(3 * a(q) + 2) * ss(q[:, 0], .2, .8) - .025 * np.exp(-((q[:, 0] - .20) / .09) ** 2) + .014 * ridge(q[:, 0] / .17 + .2 * np.sin(a(q))) * ss(q[:, 0], .55, .25); hy = np.hypot(q[:, 1], q[:, 2]); x = smax(np.abs(hy - r) - .030, np.abs(q[:, 0] - .46) - .50, .02); x = smin(x, np.hypot(q[:, 0] - .95, hy - r) - .048, .02)
+            return x + .010 * np.exp(-((q[:, 0] - .83) / .014) ** 2) + .012 * np.exp(-((a(q) - .6) * .45 / .016) ** 2)
+        sculpt('GloveCuff' + s, cuff, (-.15, -.75, -.75), (1.1, .75, .75), .022, e.GLOVE, e=.035)
+        sculpt('CuffStrap' + s, lambda q: smax(np.abs(np.hypot(q[:, 1], q[:, 2]) - .365) - .020, np.abs(q[:, 0] - .20) - .075, .015), (.05, -.5, -.5), (.35, .5, .5), .020, e.WEB); ba = -1.2 if s == 'R' else -2.2; d_ = V3(0, math.cos(ba), math.sin(ba)); K = Rig('CuffBuckle', C.R @ np.stack([d_, V3(1, 0, 0), np.cross(d_, V3(1, 0, 0))], 1), C.W(d_ * .395 + V3(.20, 0, 0)), e.root); K.on()
+        sculpt('CuffBuckle' + s, lambda q: smax(box(q, Z3, (.022, .105, .09), None, .02), -box(q, Z3, (.1, .065, .05), None, .015), .01), V3(-.1, -.2, -.2), V3(.1, .2, .2), .014, e.BRASS)
 
 # ---------- fur ----------
 def furs(d):
     e = NS(d); T = e.torso; T.on(); hair = e.hair; rng = np.random.default_rng(3)
     if not hair: return
-    n = int(15000 * hair); a = rng.uniform(math.radians(21), math.radians(339), n); b = rng.uniform(-.9, 2.6, n)   # b: around the roll, 0 outward, pi/2 up
-    dip = lambda a: 15.42 - .42 * np.cos(a); C = np.stack([1.28 * np.cos(a) - .02, 1.42 * np.sin(a), dip(a)], 1); o = np.stack([np.cos(a), np.sin(a), 0 * a], 1); z = V3(0, 0, 1)
-    nr = o * np.cos(b)[:, None] + z * np.sin(b)[:, None]; fur('CollarFur', C + nr * .34, nr + o * .45 + z * .05, .62, e.FUR, 1, droop=.55)
-    aa = np.linspace(math.radians(24), math.radians(336), 40); C = np.stack([1.28 * np.cos(aa) - .02, 1.42 * np.sin(aa), dip(aa)], 1); sweep('CollarRoll', C, lambda t, s: .37 * min(1, 8 * t + .35, 8 * (1 - t) + .35), MAT['furcard'])
+    n = int(32000 * hair); a = rng.uniform(0, 2 * math.pi, n); b = rng.uniform(-1.0, 2.7, n)   # b: around the roll, 0 outward, pi/2 up
+    dip = lambda a: 15.36 - .46 * np.cos(a); ring_ = lambda a: np.stack([1.34 * np.cos(a) + .02, 1.46 * np.sin(a), dip(a)], 1); o = np.stack([np.cos(a), np.sin(a), 0 * a], 1); z = V3(0, 0, 1); lump = .10 * vnoise(ring_(a), 1.8, 4)[:, None]
+    nr = o * np.cos(b)[:, None] + z * np.sin(b)[:, None]; fur('CollarFur', ring_(a) + nr * (.33 + lump), nr * .8 + o * .35 - z * .25, .42, e.FUR, 1, r=.0085, droop=.45, clump=.62)
+    aa = np.linspace(0, 2 * math.pi, 60); sweep('CollarRoll', ring_(aa), lambda t, s: .35, MAT['furcard'])
     for s in 'LR':   # boot tops
         F = e.FT[s]; F.on(); up = unit(F.L(e.KN[s][None])[0]); R = frame(up, (1, 0, .01)); m = int(4500 * hair); a = rng.uniform(0, 2 * math.pi, m); h = rng.uniform(0, 1, m); o = (R @ np.stack([0 * a, np.cos(a), np.sin(a)])).T
         fur('BootFur' + s, up * (1.92 + .22 * h)[:, None] + o * (.86 + .08 * np.sin(h * 3.1))[:, None], o + up * (h - .55)[:, None] * 1.4, .34, e.FUR, 5, droop=.5)
 
-def settle(root, names, lo, hi, amt=.125, h=.030, seed=0, mat=None, cover=.0):
+def settle(root, names, lo, hi, amt=.13, h=.028, seed=0, mat=None, cover=.0):
     """Snow that has come to rest: rays fall from above and pile up wherever a surface is flat enough to hold it."""
     bpy.context.view_layer.update(); inv = np.array(root.matrix_world.inverted()); V, F, k = [], [], 0
     for o in kit.scene.objects:
@@ -743,11 +854,18 @@ def settle(root, names, lo, hi, amt=.125, h=.030, seed=0, mat=None, cover=.0):
         A = 0; C = 0
         for ax_, sh_ in ((0, 1), (0, -1), (1, 1), (1, -1)): O = np.roll(S, sh_, ax_); w_ = np.abs(O - S) < h * 3; A = A + O * w_; C = C + w_
         S = np.where(C > 0, (S + A) / (1 + C), S)
-    X, Y = np.meshgrid(x, y, indexing='ij'); P = np.stack([X.ravel(), Y.ravel(), Z.ravel()], 1); n = (fbm(P + seed, 1.1, 4, 3) * .75 + .55 * fbm(P + seed, 4.5, 3, 9)).reshape(Z.shape); T_ = amt * ss(N, .60, .97) * (ss(n, -.22 - cover, .75 - cover) * 1.2) + .14 * amt * fbm(P + seed, 9, 2, 5).reshape(Z.shape) * ss(n, -.1, .3) - .014
-    P[:, 2] += (T_ + np.clip(S - Z, 0, .12) * ss(T_, 0, .06)).ravel(); g = T_ > 0; q = np.arange(len(P)).reshape(Z.shape); Q = np.stack([q[:-1, :-1], q[1:, :-1], q[1:, 1:], q[:-1, 1:]], -1); zz = np.stack([Z[:-1, :-1], Z[1:, :-1], Z[1:, 1:], Z[:-1, 1:]], -1)
-    ok = (g[:-1, :-1] | g[1:, :-1] | g[1:, 1:] | g[:-1, 1:]) & (np.ptp(zz, axis=-1) < h * 2.4) & (zz.min(-1) > -50); Q = Q[ok]
+    X, Y = np.meshgrid(x, y, indexing='ij'); P = np.stack([X.ravel(), Y.ravel(), Z.ravel()], 1); n = (fbm(P + seed, .95, 4, 3) * .8 + .35 * fbm(P + seed, 3.2, 3, 9)).reshape(Z.shape)
+    lap = np.zeros_like(Z); lap[2:-2, 2:-2] = np.clip((Z[:-4, 2:-2] + Z[4:, 2:-2] + Z[2:-2, :-4] + Z[2:-2, 4:]) / 4 - Z[2:-2, 2:-2], -.04, .04)   # creases catch more
+    M = ss(N, .70, .94) * ss(n + 9 * np.clip(lap, 0, .04), -.12 - cover, .62 - cover); ledge = np.zeros_like(Z)
+    for ax_, sh_ in ((0, 1), (0, -1), (1, 1), (1, -1)): ledge = np.maximum(ledge, np.abs(np.roll(Z, sh_, ax_) - Z) > h * 2.5)
+    M = M * (1 - ledge)
+    for _ in range(7):   # long thin edges, no steps
+        for ax_, sh_ in ((0, 1), (0, -1), (1, 1), (1, -1)): M = np.minimum(M, np.roll(M, sh_, ax_) + .15)
+    T_ = amt * M ** 1.25 * (1 + .25 * fbm(P + seed, 7, 2, 5).reshape(Z.shape))
+    P[:, 2] += (T_ + .004 + np.clip(S - Z, 0, .10) * ss(T_, .01, .07)).ravel(); g = T_ > .0008; q = np.arange(len(P)).reshape(Z.shape); Q = np.stack([q[:-1, :-1], q[1:, :-1], q[1:, 1:], q[:-1, 1:]], -1); zz = np.stack([Z[:-1, :-1], Z[1:, :-1], Z[1:, 1:], Z[:-1, 1:]], -1)
+    ok = (g[:-1, :-1] & g[1:, :-1] & g[1:, 1:] & g[:-1, 1:]) & (np.ptp(zz, axis=-1) < h * 2.4) & (zz.min(-1) > -50); Q = Q[ok]
     if not len(Q): return
-    u, iv = np.unique(Q, return_inverse=True); kit.parent = root; return mesh('SettledSnow', P[u], iv.reshape(-1, 4), mat)
+    u, iv = np.unique(Q, return_inverse=True); kit.parent = root; return mesh('SettledSnow', P[u], iv.reshape(-1, 4), mat, {'thick': T_.ravel()[u]})
 
 # ---------- pictures ----------
 HORIZON = (.078, .104, .138)
@@ -757,43 +875,68 @@ def haze(m, start=26, dist=48):
     f = s.M('SUBTRACT', 1., s.M('EXPONENT', s.M('MULTIPLY', s.M('MAXIMUM', s.M('SUBTRACT', cd.outputs['View Distance'], float(start)), 0.), -1 / dist))); em = n.new('ShaderNodeEmission'); em.inputs[0].default_value = (*HORIZON, 1); mx = n.new('ShaderNodeMixShader')
     l.new(f, mx.inputs[0]); l.new(src, mx.inputs[1]); l.new(em.outputs[0], mx.inputs[2]); l.new(mx.outputs[0], out); return m
 
+SNOWLINE = 1.0   # the drift he stands in is 10 cm deep
 def studio(root, view):
-    w = Sh('SnowField'); 
-    s = 90; n = 520; x = np.linspace(-1, 1, n); x = np.sign(x) * np.abs(x) ** 3 * s; X, Y = np.meshgrid(x, x, indexing='ij'); p = np.stack([X.ravel(), Y.ravel(), 0 * X.ravel()], 1)
-    r = np.hypot(p[:, 0], p[:, 1]); z = .30 * fbm(p, .22, 3, 4) * ss(r, 1, 7) + .05 * fbm(p, 1.3, 4, 8) + ss(r, 14, 90) * 7 * (fbm(p, .035, 3, 2) + .25)
-    q = POSES['ready' if view != 'aim' else 'aim']['foot']; tracks = [(V3(*a), y) for a, y in q]; tracks += [(V3(-4.3 - 4.1 * i, (1.3 if i % 2 else -1.1) + .25 * i, 0), -4 + 6 * (i % 3)) for i in range(5)]
-    for a, y in tracks:
-        l = (p - a * V3(1, 1, 0)) @ rotz(y); d = np.hypot(np.maximum(np.abs(l[:, 0] - .6) - .85, 0), l[:, 1]) - .62; z += -.30 * ss(-d, -.10, .12) + .15 * np.exp(-((d - .24) / .18) ** 2) * (1 + 1.4 * vnoise(p, 2.5, 5) + .8 * vnoise(p, 6, 3))
-    z += .035 * fbm(p, 2.6, 4, 11) * ss(r, 90, 5) + .05 * np.abs(vnoise(p * V3(1, .35, 1), .9, 6)); p[:, 2] = z + .26; i = np.arange((n - 1) * n).reshape(n - 1, n)[:, :-1].ravel(); kit.parent = None; o = mesh('Snow', p, np.stack([i, i + n, i + n + 1, i + 1], 1), haze(snowmat('GroundSnow', (.50, .56, .64))))
-    rng = np.random.default_rng(5); fl = kit.glow('Flake', (.75, .85, 1), .28); V, F = [], []
-    for j in range(420):   # falling snow, thickest behind him
-        c = V3(rng.uniform(-22, 12), rng.uniform(-14, 14), rng.uniform(0, 22)); rr = rng.uniform(.016, .036); b = len(V)
-        if np.linalg.norm(c - np.array(VIEWS[view][0])) < 13: continue
-        V += [c + rr * V3(*v) for v in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1))]; F += [(b + i_, b + j_, b + k_) for i_ in (0, 1) for j_ in (2, 3) for k_ in (4, 5)]
-    if view in ('full', 'back', 'aim'): mesh('Flakes', V, F, fl)
+    far = view == 'far'; s = 900 if far else 90; n = 620; x = np.linspace(-1, 1, n); x = np.sign(x) * np.abs(x) ** 3 * s; X, Y = np.meshgrid(x, x, indexing='ij'); p = np.stack([X.ravel(), Y.ravel(), 0 * X.ravel()], 1); c0 = np.array(VIEWS[view][0], float); fw = np.array(VIEWS[view][1]) - c0; fw[2] = 0; fw = unit(fw); sd = np.cross(V3(0, 0, 1), fw)
+    r = np.hypot(p[:, 0], p[:, 1]); z = .30 * fbm(p, .22, 3, 4) * ss(r, 2, 8) + .05 * fbm(p, 1.3, 4, 8) + (ss(r, 14, 90) * 7 * (fbm(p, .035, 3, 2) + .25) if not far else ss(r, 60, 700) * 16 * (fbm(p, .006, 3, 2) + .1) * ss(np.abs(p @ sd), 14, 160) + .5 * fbm(p, .05, 3, 3))
+    q = POSES['aim' if view.startswith('aim') else 'ready']['foot']; tracks = [(V3(*a), y, k_, 1) for (a, y), k_ in zip(q, (1, -1))]; tracks += [(V3(-3.6 - 3.9 * i, (1.05 if i % 2 else -1.15) + .22 * i, 0), -6 + 5 * (i % 3), 1 if i % 2 else -1, 0) for i in range(6)]
+    pit, rim = 0 * r, 0 * r
+    for a, y, k_, his in tracks:   # each print is the outline of the boot sole, pressed straight down
+        l = (p - a * V3(1, 1, 0)) @ rotz(y); w_ = np.hypot(l[:, 0], l[:, 1]) < 4.5; l = l[w_]; d = sole2d(l, k_) - .06 + .03 * vnoise(l, 1.6, 4); drag = sole2d(l * V3(1, 1, 1) + V3(.55, 0, 0), k_) - .02; d = np.minimum(d, drag + .10) if not his else d
+        lug = .05 * ss(np.abs((l[:, 0] + .02) % .42 - .21), .02, .06) if not his else 0; dep = ss(-d, -.07, .05) * (.96 if his else .80 + lug); pit[w_] = np.maximum(pit[w_], dep); fr_ = .75 + .45 * ss(l[:, 0], .2, 1.8)
+        rim[w_] = np.maximum(rim[w_], fr_ * .17 * np.exp(-((d - .30) / .24) ** 2) * (1 + .55 * vnoise(l + a, 1.3, 5)) * (d > 0) + fr_ * .17 * np.exp(-(.30 / .24) ** 2) * (d <= 0))
+    z = z + rim * (1 - np.clip(pit * 2, 0, 1)) - pit + .030 * fbm(p, 2.6, 4, 11) * ss(r, 90, 5) * (1 - .7 * np.clip(pit, 0, 1)) + .05 * np.abs(vnoise(p * V3(1, .35, 1), .9, 6)); p[:, 2] = z + SNOWLINE; i = np.arange((n - 1) * n).reshape(n - 1, n)[:, :-1].ravel(); kit.parent = None
+    hz = (lambda m, a=26, b=48: haze(m, 330, 700)) if far else haze; mesh('Snow', p, np.stack([i, i + n, i + n + 1, i + 1], 1), hz(snowmat('GroundSnow', (.40, .455, .53))))
+    rng = np.random.default_rng(5)
+    def balls(cs, rs, st, nu=12, nv=8, noise=0):   # many small round things in one mesh
+        a, b = np.meshgrid(np.arange(nu) * 2 * np.pi / nu, np.linspace(.02, np.pi - .02, nv), indexing='ij'); U = np.stack([np.sin(b) * np.cos(a), np.sin(b) * np.sin(a), np.cos(b)], -1).reshape(-1, 3); q = [(i_ * nv + j, i_ * nv + j + 1, ((i_ + 1) % nu) * nv + j + 1, ((i_ + 1) % nu) * nv + j) for i_ in range(nu) for j in range(nv - 1)]; V, F = [], []
+        for c, r_, st_ in zip(cs, rs, st): v = U * r_; v = v * (1 + noise * fbm(U * 1.0 + c * 7, 1.6, 3))[:, None] if noise else v; v = v + np.outer(v @ unit(st_), unit(st_)) * (np.linalg.norm(st_) - 1); F += [[k_ + len(V) * len(U) for k_ in f_] for f_ in q]; V.append(v + c)
+        return np.concatenate(V), np.array(F)
+    # clumps thrown ahead of the toes and crumbs around the prints
+    cs, rs, st = [], [], []
+    for a, y, k_, his in tracks[:4]:
+        for j in range(34 if his else 14):
+            f_ = rng.random() < .7; l = V3(rng.uniform(1.9, 3.5) if f_ else rng.uniform(-1.0, 2.2), rng.normal(0, .45) if f_ else rng.choice([-1, 1]) * rng.uniform(.75, 1.25), 0); r_ = rng.uniform(.03, .10) * (1.3 if f_ else .7) * rng.uniform(.6, 1.2); c = rotz(y) @ l + a * V3(1, 1, 0); g_ = np.argmin(((p[:, :2] - c[:2]) ** 2).sum(1)); c[2] = p[g_, 2] + r_ * .35; cs.append(c); rs.append(r_); st.append(V3(*rng.normal(0, 1, 3)) * 0 + unit(rng.normal(0, 1, 3)) * rng.uniform(.8, 1.3))
+    V, F = balls(cs, rs, st, 16, 10, .45); mesh('Clumps', V, F, snowmat('ClumpSnow', (.44, .50, .57)))
+    # falling snow: uneven soft flakes, smeared along the wind
+    fl = bpy.data.materials.new('Flake'); fl.use_nodes = True; k = Sh.__new__(Sh); k.n, k.l = fl.node_tree.nodes, fl.node_tree.links; em = k.n.new('ShaderNodeEmission'); em.inputs[0].default_value = (.62, .74, .90, 1); em.inputs[1].default_value = .55; tr = k.n.new('ShaderNodeBsdfTransparent'); lw = k.n.new('ShaderNodeLayerWeight'); mx = k.n.new('ShaderNodeMixShader'); k.l.new(k.ramp(lw.outputs['Facing'], .05, .85, .62, 0.), mx.inputs[0]); k.l.new(tr.outputs[0], mx.inputs[1]); k.l.new(em.outputs[0], mx.inputs[2]); k.l.new(mx.outputs[0], k.n['Material Output'].inputs[0])
+    cs, rs, st = [], [], []; wd = unit(sd * .55 - V3(0, 0, 1) - fw * .1); D = np.linalg.norm(c0)
+    for j in range(900):
+        t = rng.uniform(13, D + 34) if not far else rng.uniform(12, 160); c = c0 + fw * t + sd * rng.uniform(-.5, .5) * t + V3(0, 0, rng.uniform(-.55, .6) * t)
+        if c[2] < SNOWLINE + .2 or abs(t - D) < 4.5 and abs((c - V3(0, 0, 0)) @ sd) < 3 and rng.random() < .8: continue
+        cs.append(c); rs.append(rng.lognormal(-4.25, .40)); st.append(unit(wd + rng.normal(0, .18, 3)) * rng.uniform(1.2, 2.6))
+    if view != 'hands': V, F = balls(cs, rs, st, 10, 7); o = mesh('Flakes', V, F, fl); o.visible_shadow = False
     # broken ice towers and a few far camp lamps
-    ice = haze(paint('IceRock', (.13, .16, .20), .55, chip=0, frost=.8)); lamp = kit.glow('FarLamp', (1, .42, .12), 30); c0 = np.array(VIEWS[view][0]); fw = np.array(VIEWS[view][1]) - c0; fw[2] = 0; fw = unit(fw); sd = np.cross(V3(0, 0, 1), fw)
+    ice = hz(paint('IceRock', (.13, .16, .20), .55, chip=0, frost=.8)); lamp = kit.glow('FarLamp', (1, .42, .12), 30); c0 = -fw * (28 if not far else 90) * V3(1, 1, 0)
     for j, (al, dist, hh, w) in enumerate(((-.36, 62, 17, 6.5), (-.24, 85, 26, 9), (-.05, 110, 15, 12), (.20, 74, 13, 8), (.34, 60, 24, 7), (.46, 90, 30, 10), (-.5, 80, 22, 10))):
+        if far: dist, hh, w, al = dist * 4.2, hh * 1.9, w * 2.2, al * 1.05
         b = (c0 + fw * dist + sd * dist * al) * V3(1, 1, 0); tl = V3(rng.uniform(-.2, .2), rng.uniform(-.2, .2), 1)
         def ice_f(q, b=b, hh=hh, w=w, tl=tl):
             p = q - b; t = p[:, 2] / hh; r = np.maximum(np.abs((p - p[:, 2:3] * tl) @ unit(V3(1, .5, 0))) * 1.0, np.abs((p - p[:, 2:3] * tl) @ unit(V3(-.4, 1, 0)))) - w * .5 * (np.maximum(1.05 - t, 0) ** .8 + .7 * np.exp(-np.maximum(p[:, 2] - 1, 0) / 1.8)) * (1 + .5 * vnoise(q, .12, 3)) + 1.6 * np.abs(vnoise(q * V3(1, 1, .35), .28, 5)) * 1.2; return np.maximum(r * .6, p[:, 2] - hh)
-        kit.parent = None; sculpt('IceTower', ice_f, b - V3(w, w, 9), b + V3(w, w, hh + 1) + np.abs(tl) * V3(hh, hh, 0), .55, ice, .5)
-    for al, dist, z_ in ((-.30, 46, 1.6), (-.275, 48, 1.4), (.27, 52, 2.6), (.13, 60, 2.2)): b = c0 + fw * dist + sd * dist * al; b[2] = z_ + 1.5; sculpt('FarLamp', lambda q, b=b: np.linalg.norm(q - b, axis=1) - .10, b - .2, b + .2, .04, lamp)
+        kit.parent = None; sculpt('IceTower', ice_f, b - V3(w, w, 9), b + V3(w, w, hh + 1) + np.abs(tl) * V3(hh, hh, 0), .55 if not far else 1.2, ice, .5)
+    for al, dist, z_ in ((-.30, 46, 1.6), (-.275, 48, 1.4), (.27, 52, 2.6), (.13, 60, 2.2)): b = c0 + fw * dist + sd * dist * al; b[2] = z_ + (2.2 if not far else 5); sculpt('FarLamp', lambda q, b=b: np.linalg.norm(q - b, axis=1) - .10, b - .2, b + .2, .04, lamp)
     W = bpy.data.worlds.new('Sky'); kit.scene.world = W; W.use_nodes = True; k = Sh.__new__(Sh); k.n, k.l = W.node_tree.nodes, W.node_tree.links; k.tc = k.n.new('ShaderNodeTexCoord').outputs['Generated']
     x = k.n.new('ShaderNodeSeparateXYZ'); k.l.new(k.tc, x.inputs[0]); z = x.outputs[2]; c = k.mix(k.ramp(z, 0, .30), HORIZON, (.040, .058, .086)); c = k.mix(k.ramp(z, .22, .8), c, (.014, .020, .034))
     cl = k.noise(2.6, 7, (1, 1, 4.5), .6); c = k.mix(k.M('MULTIPLY', k.ramp(cl, .46, .72), k.ramp(z, .02, .16, 0, .75)), c, (.105, .125, .155))
     gd = unit(fw + sd * (.20 if view != 'back' else -.25) + V3(0, 0, .07)); dt = k.n.new('ShaderNodeVectorMath'); dt.operation = 'DOT_PRODUCT'; k.l.new(k.tc, dt.inputs[0]); dt.inputs[1].default_value = gd; c = k.mix(k.M('MULTIPLY', k.M('POWER', k.M('MAXIMUM', dt.outputs['Value'], 0.), 34.), .6), c, (.24, .205, .18)); k.put(k.n['Background'].inputs[0], c)
 
 VIEWS = {   # camera, target, lens, f-stop, picture shape
-    'full': ((23, -17, 11.5), (.45, .15, 9.2), 49, 5.6, 1.2), 'bust': ((10.4, -5.4, 16.3), (.75, -.10, 15.25), 56, 4, .86), 'back': ((-24.5, -7.5, 13.5), (-.6, 0, 9.4), 44, 6, 1.2), 'hands': ((9.5, -4.5, 12.6), (2.7, .5, 11.9), 60, 8, .7), 'aim': ((17, 11.5, 14.6), (2.0, -.1, 13.6), 50, 4, .72),
+    'full': ((23, -17, 11.5), (.35, -.05, 9.75), 50, 5.6, 1.2), 'front': ((29.5, -1.5, 11.5), (.3, -.1, 9.75), 50, 5.6, 1.2), 'bust': ((10.4, -5.4, 16.5), (.75, -.15, 15.4), 56, 4, .86), 'back': ((-24.5, -7.5, 13.5), (-.6, -.1, 10.0), 46, 6, 1.2),
+    'hands': ((10.2, -5.6, 12.6), (3.1, -.30, 11.0), 50, 9, .9), 'aim': ((17.5, 12, 15.2), (2.5, -.2, 14.3), 45, 4, .74), 'aim_right': ((9, -16, 16.5), (2.6, -.6, 15.2), 52, 6, .7), 'far': ((325, -233, 18), (0, 0, 15), 85, None, .5625),
 }
 def scene(view, heat=0, fire=0):
-    pose = 'aim' if view == 'aim' else 'ready'; src = open(__file__).read().split('# ---------- pictures')[0] + open(blaster.__file__).read() + open(kit.__file__).read()
+    pose = 'aim' if view.startswith('aim') else 'ready'; src = open(__file__).read().split('# ---------- pictures')[0] + open(blaster.__file__).read() + open(kit.__file__).read()
     fn = os.path.join(CACHE, hashlib.md5((src + pose + repr((heat, fire))).encode()).hexdigest() + '.blend')   # the built trooper is kept, so other cameras are quick
     if os.path.exists(fn): bpy.ops.wm.open_mainfile(filepath=fn); kit.scene = bpy.context.scene; root = kit.scene.objects['Soldier']
     else: root = build(pose, HEAT=heat, fire=fire); bpy.ops.wm.save_as_mainfile(filepath=fn)
+    slit = V3(*root['slit']); point(tuple(slit), 16, (1, .34, .05), .12)   # the slit lights its own frame and the fur
+    if view == 'far':
+        for m_ in bpy.data.materials:
+            if m_.use_nodes and m_.node_tree.nodes.get('Material Output') and m_.node_tree.nodes['Material Output'].inputs[0].links: haze(m_, 330, 900)
     studio(root, view); loc_, tgt, lens, f, asp = VIEWS[view]; m = -1 if view == 'aim' else 1
-    if view == 'back':
+    if view == 'far':
+        for d_, en, col in (((-9, -2, -7), 1.5, (.62, .78, 1)), ((-6, 9, -5), .9, (.60, .74, 1)), ((11, 8, -3.5), 2.6, (1, .50, .20))): o = bpy.data.objects.new('Sun', bpy.data.lights.new('Sun', 'SUN')); o.data.energy = en; o.data.color = col; o.data.angle = .12; kit.scene.collection.objects.link(o); o.rotation_euler = Vector(d_).to_track_quat('-Z', 'Y').to_euler()
+    elif view == 'back':
         area((-12, 14, 16), (0, 0, 11), 9, 5200, (.62, .78, 1)); area((10, -13, 7), (0, 0, 11), 3, 5200, (1, .50, .20)); area((-16, -10, 10), (0, 0, 10), 12, 1100, (.62, .75, 1))
     else:
         area((12, 12 * m, 17), (0, 0, 12), 7, 4600, (.66, .80, 1)); area((-11, -11 * m, 9), (0, 0, 12), 3, 9500, (1, .48, .18)); area((-10, 12 * m, 14), (0, 0, 13), 5, 6500, (.55, .74, 1)); area((18, -14 * m, 13), (0, 0, 11), 8, 2100, (.66, .78, 1))
@@ -802,6 +945,11 @@ def scene(view, heat=0, fire=0):
 
 def game_ready(budget=147000):
     """Trims the sculpt to a game budget and turns the procedural paint into vertex colors, which survive the export."""
+    for o in list(kit.scene.objects):   # caked boot snow is see-through at its edge in the renders; the game mesh keeps leather boots and leaves that to the game's snow shader
+        if o.name.startswith(('BootSnow', 'ShinSnow')): bpy.data.objects.remove(o, do_unlink=True)
+    am = bpy.data.materials['SlitAmber'].node_tree; ab = am.nodes['Principled BSDF']   # plain amber glow: node-driven emission does not survive glTF
+    for k_ in ('Emission Color', 'Emission Strength'): [am.links.remove(l) for l in list(ab.inputs[k_].links)]
+    ab.inputs['Emission Color'].default_value = (1, .20, .012, 1); ab.inputs['Emission Strength'].default_value = 2.5
     objs = [o for o in kit.scene.objects if o.type in ('MESH', 'CURVE', 'FONT')]; dg = lambda: bpy.context.evaluated_depsgraph_get()
     for o in objs:
         for m in o.modifiers:
@@ -813,7 +961,7 @@ def game_ready(budget=147000):
     big = {o: n for o, n in size.items() if n > 400 and o.type == 'MESH'}; fixed = sum(size.values()) - sum(big.values()); area_ = {o: sum(p.area for p in o.data.polygons) ** .5 * (1.6 if o.name.startswith(('Helmet', 'Glove', 'Parka', 'Sleeve', 'Breather', 'Pauldron')) else .5 if 'Snow' in o.name else 1) for o in big}; k = max(budget - fixed, budget * .3) / sum(area_.values())
     for o, n in big.items():
         r = min(1, k * area_[o] / n); d = o.modifiers.new('lod', 'DECIMATE'); d.ratio = max(r, .004)
-    print('small parts', fixed, 'sculpted parts', sum(big.values())); flat = {}
+    print('small parts', fixed, 'sculpted parts', sum(big.values())); al = bpy.data.materials.get('DriftSnow'); a_ = al.node_tree.nodes['Principled BSDF'].inputs['Alpha']; [al.node_tree.links.remove(l) for l in list(a_.links)]; a_.default_value = 1; flat = {}
     for m in list(bpy.data.materials):
         if not m.use_nodes or 'Principled BSDF' not in m.node_tree.nodes or m.name in ('SlitAmber',): continue
         b = m.node_tree.nodes['Principled BSDF']; mx = [n for n in m.node_tree.nodes if n.type == 'MIX' and n.data_type == 'RGBA' and not n.inputs[6].is_linked]
