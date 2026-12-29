@@ -60,12 +60,12 @@ def worn(name, paint, bare=(.33, .33, .335), chips=.5, rough=(.38, .74), frost=1
     edgechip = m.math('MULTIPLY', m.ramp(spots, .605 - .05 * chips, .612 - .05 * chips), near); rare = m.math('MULTIPLY', m.ramp(m.noise(3.1, 5, rough=.6), .735, .742), min(1, chips * 1.3))
     flake = m.math('MAXIMUM', m.math('MAXIMUM', speck, edgechip), rare); ring = 0.
     fine2 = m.math('MULTIPLY', m.ramp(m.noise(5, 2, (.35, 16, 24)), .685, .70), m.ramp(big, .40, .52)); scr = m.math('MAXIMUM', scr, fine2)
-    bareamt = m.math('ADD', m.math('ADD', chip, m.math('MULTIPLY', flake, chips)), m.math('MULTIPLY', scr, .55), True)
+    bareamt = m.math('ADD', chip, m.math('MULTIPLY', flake, chips), True)
     tone = m.mix(m.noise(5 * scale), tuple(c * .72 for c in paint), tuple(min(c * 1.35, 1) for c in paint))
     dirt = m.math('MULTIPLY', m.recess(.12), min(1, 1.0 * grime))
     col = m.mix(dirt, m.mix(bareamt, m.mix(m.math('MULTIPLY', ring, primer), tone, (.075, .040, .026)), bare), (.020, .015, .011))
     streak = m.math('MULTIPLY', m.math('MULTIPLY', m.ramp(m.noise(8, 4, (1, 1, .07)), .56, .70), m.ramp(big, .40, .60)), .6 * grime)
-    px = m.xyz(m.co)[0]; soot = m.math('MULTIPLY', m.math('MULTIPLY', m.ramp(px, 1.0, 1.7), m.ramp(px, 3.6, 3.0)), m.ramp(mid, .25, .65, .4, .85))
+    px = m.xyz(m.co)[0]; soot = m.math('MULTIPLY', m.math('MULTIPLY', m.ramp(px, .98, 1.40), m.ramp(px, 3.6, 3.0)), m.ramp(m.math('ADD', mid, m.math('MULTIPLY', m.math('SUBTRACT', m.xyz(m.co)[2], .5), 1.2)), .28, .62, .35, 1.))
     col = m.mix(m.math('MAXIMUM', streak, m.math('MULTIPLY', soot, .95 * grime), True), col, (.009, .008, .007))
     ro = m.math('ADD', m.ramp(mid, .3, .7, *rough), m.math('MULTIPLY', dirt, .25), True)
     ro = m.math('SUBTRACT', ro, m.math('MULTIPLY', bareamt, .10), True)
@@ -73,12 +73,13 @@ def worn(name, paint, bare=(.33, .33, .335), chips=.5, rough=(.38, .74), frost=1
     cold = m.math('MAXIMUM', m.ramp(x, FIN0 - .75, FIN0 - 1.15), m.ramp(x, FIN1 + .30, FIN1 + .75))
     fr = m.math('MULTIPLY', m.math('MULTIPLY', m.ramp(up, .55, 1.0), m.ramp(m.noise(5, 12, rough=.82), .47, .72)), m.math('MULTIPLY', cold, .72 * frost))
     m.put(b.inputs['Base Color'], m.mix(fr, col, (.80, .87, .94)))
+    ro = m.math('SUBTRACT', ro, m.math('MULTIPLY', scr, .10), True); ro = m.math('ADD', ro, m.math('MULTIPLY', soot, .45), True)
     zz = m.xyz(m.co)[2]; polish = m.math('MULTIPLY', m.math('MULTIPLY', m.ramp(x, -1.05, -.85), m.ramp(x, -.15, -.40)), m.math('MULTIPLY', m.ramp(zz, .22, .32), m.ramp(big, .36, .52))); ro = m.math('SUBTRACT', ro, m.math('MULTIPLY', polish, .24), True)
-    wet = m.math('MULTIPLY', m.math('MULTIPLY', m.ramp(x, .70, .95), m.ramp(x, 1.62, 1.45)), m.math('MULTIPLY', m.ramp(up, .2, .8), m.ramp(mid, .42, .52)))
+    wet = m.math('MULTIPLY', m.math('MULTIPLY', m.ramp(x, .50, .70), m.ramp(x, 1.10, .92)), m.math('MULTIPLY', m.ramp(up, .2, .8), m.ramp(mid, .42, .52)))
     ro = m.math('SUBTRACT', ro, m.math('MULTIPLY', wet, .42), True)
     m.put(b.inputs['Roughness'], m.math('ADD', ro, m.math('MULTIPLY', fr, .4), True))
     m.put(b.inputs['Metallic'], m.math('MULTIPLY', m.math('MAXIMUM', bareamt, metallic), m.math('SUBTRACT', 1, m.math('MAXIMUM', fr, dirt)), True))
-    m.bump(m.math('ADD', m.math('MULTIPLY', fine, .35), m.math('SUBTRACT', m.math('MULTIPLY', fr, .8), m.math('MULTIPLY', bareamt, 1.1))), .28, .014)
+    m.bump(m.math('ADD', m.math('MULTIPLY', fine, .35), m.math('SUBTRACT', m.math('MULTIPLY', fr, .8), m.math('MULTIPLY', bareamt, .5))), .06, .010)
     return m.m
 
 def fin_material(HEAT):
@@ -111,7 +112,7 @@ def wood_material():
 
 def cord_material():
     m = N('Cord'); x = m.xyz(m.co); w = m.n.new('ShaderNodeTexWave'); w.inputs['Scale'].default_value = 14; w.bands_direction = 'DIAGONAL'; m.l.new(m.co, w.inputs[0])
-    strand = w.outputs[1]; dirt = m.noise(5, 8, rough=.7); scorch = m.math('MULTIPLY', m.ramp(m.math('ADD', x[2], m.math('MULTIPLY', m.math('SUBTRACT', dirt, .5), .10)), .235, .275), m.ramp(x[0], 1.95, 2.45))
+    strand = w.outputs[1]; dirt = m.noise(5, 8, rough=.7); scorch = m.math('MULTIPLY', m.ramp(m.math('ADD', x[2], m.math('MULTIPLY', m.math('SUBTRACT', dirt, .5), .10)), .205, .262), m.ramp(x[0], 1.95, 2.35))
     col = m.mix(m.ramp(dirt, .35, .65), (.165, .135, .092), (.070, .052, .034)); m.put(m.b.inputs['Base Color'], m.mix(scorch, col, (.012, .009, .007)))
     m.b.inputs['Roughness'].default_value = .95; m.bump(strand, .7, .012); return m.m
 
@@ -242,6 +243,14 @@ def build(HEAT=0, fire=0, seed=4, **place):
             rs.append(ring)
         o = loft('Snow', rs, SNOW, 0); at = o.data.attributes.new('thick', 'FLOAT', 'POINT'); at.data.foreach_set('value', th)
     for a in ((-.96, -.50, .074, .704, .022, .024, 1), (-.92, -.62, -.075, .702, .020, .020, 2), (-.38, .02, .035, .706, .020, .030, 4), (.10, .40, -.135, .700, .016, .022, 9), (.27, .71, .285, .484, .040, .013, 10), (-1.0, -.45, .150, .243, .022, .012, 7), (-.30, .25, .150, .243, .018, .011, 8), (-.95, -.30, -.150, .243, .020, .012, 11), (.05, .40, -.235, .568, .018, .010, 12), (4.02, 4.30, .0, .650, .040, .016, 13)): snowbank(*a)
+    def scratch(x, z, l, ang, side=-1, w=.0016, bend=.0):
+        a = math.radians(ang); d = Vector((math.cos(a), math.sin(a))); p = Vector((-d.y, d.x)); up_, dn = [], []
+        for k in range(9):
+            t = k / 8; c = Vector((x, z)) + d * l * (t - .5) + p * bend * l * (1 - (2 * t - 1) ** 2); h = p * w * math.sin(math.pi * min(1, t * 1.25 if t < .8 else 1)) if t < .8 else p * w * (1 - t) / .2 * .7
+            up_.append(tuple(c + h)); dn.append(tuple(c - h))
+        plate('Scratch', up_ + dn[::-1], .1853 * side, .1800 * side, STEEL, 0)
+    for q in ((-.98, .37, .20, 9, .08), (-.93, .345, .11, -14, .0), (-.86, .355, .05, 22, .0), (-.78, .475, .16, -6, -.06), (-.70, .355, .30, 4, .04), (-.62, .335, .08, -21, .0), (-.47, .345, .13, 17, .05), (.05, .578, .10, -9, .0), (.30, .575, .06, 13, .0), (.12, .572, .04, 24, .0), (.30, .232, .12, 7, .0), (.50, .240, .05, -18, .0)): scratch(q[0], q[1], q[2], q[3], bend=q[4], w=random.uniform(.0009, .0019))
+    for q in ((-.55, .40, .24, -8, .05), (-.80, .36, .09, 16, .0), (-.10, .30, .15, 11, .0), (.60, .57, .10, -13, .0)): scratch(q[0], q[1], q[2], q[3], 1, bend=q[4], w=.0013)
     # Panel seam and stamped serial plate on the plain right side
     plate('PanelSeam', [(.72, .27), (.72, .56), (.728, .56), (.728, .27)], -.1835, -.150, BLACK, 0); plate('PanelSeam2', [(.728, .46), (1.36, .44), (1.36, .448), (.728, .468)], -.1800, -.140, BLACK, 0)
     plate('SerialPlate', [(.84, .335), (.84, .405), (1.10, .40), (1.10, .335)], -.1785, -.150, metal('PlateSteel', (.26, .26, .255), .42, wearamt=.4), .003); text('KR4-0817 SKARN', (.86, -.1790, .358), .029, BLACK, -1)
