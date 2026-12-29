@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Boltcatcher</title>
+<meta name="claude:search" content="Boltcatcher, a first-person sci-fi shooter in the browser on a frozen planet called Skarn. The player walks through deep snow that keeps footprints and craters, and fires a blaster with a heat gauge at hovering machines in waves, or just explores. Dusk snowfield, glacier, mining outpost and wrecked ship. FPS, snow physics, arcade.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;700&display=swap">
+<style>
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;color-scheme:dark;background:#1c2740;color:#f3f1ee;font:500 18px/1.45 "Saira Condensed","Arial Narrow",sans-serif;overflow:hidden;height:100dvh;-webkit-user-select:none;user-select:none;touch-action:none;-webkit-touch-callout:none}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}.play{cursor:none}
+#menu{position:fixed;inset:0;overflow:auto;display:grid;align-content:end;padding:clamp(18px,5vw,64px);background:linear-gradient(75deg,#101a30e6 0,#101a30a6 38%,#101a3000 72%)}
+h1{margin:0;font-size:clamp(46px,9vw,104px);line-height:.92;font-weight:700;letter-spacing:-.01em}#msg{max-width:34em;margin:12px 0 22px;font-size:20px}
+#go{display:flex;flex-wrap:wrap;gap:10px}button{font:inherit;font-size:19px;min-height:48px;padding:8px 22px;border:0;border-radius:3px;background:#f3f1ee26;color:inherit;cursor:pointer;touch-action:manipulation}button:hover{background:#f3f1ee40}button:focus-visible{outline:3px solid #fff;outline-offset:2px}#play{background:#ff8436;color:#1a0d04;font-weight:700}#play:hover{background:#ffa05f}
+dl{display:grid;grid-template-columns:auto 1fr;gap:3px 18px;margin:26px 0 0;font-size:17px;max-width:30em}dt{font-weight:700}dd{margin:0}.t{display:none}.touch .t{display:grid}.touch .k{display:none}
+#bar{width:min(340px,100%);height:6px;background:#f3f1ee30}#bar i,#hp i,#heat i{display:block;height:100%;width:0;background:#ff8436}
+#hud,#hurt{position:fixed;inset:0;pointer-events:none}#top{position:absolute;top:18px;left:24px;font-size:20px;text-shadow:0 1px 6px #101a30}#wave{display:block;font-weight:700;font-size:28px;line-height:1.1}
+#hp{position:absolute;left:24px;bottom:24px;width:min(220px,40vw);height:6px;background:#101a3080}#hp i{background:#f3f1ee}#heat{display:none;position:absolute;right:24px;top:24px;width:120px;height:6px;background:#101a3080}#heat.max i{background:#ff3b20}.touch #heat{display:block;top:78px}
+#cross{position:absolute;left:50%;top:50%;width:26px;height:26px;margin:-13px;opacity:.85;background:linear-gradient(#fff,#fff) 50% 50%/3px 3px,linear-gradient(#fff,#fff) 0 50%/7px 2px,linear-gradient(#fff,#fff) 100% 50%/7px 2px,linear-gradient(#fff,#fff) 50% 100%/2px 7px;background-repeat:no-repeat;filter:drop-shadow(0 0 2px #101a30)}#cross.hit{transform:rotate(45deg);filter:none}#cross.kill{transform:rotate(45deg) scale(1.4);filter:brightness(0) saturate(100%) invert(58%) sepia(90%) saturate(1500%) hue-rotate(340deg)}
+#say{position:absolute;left:0;right:0;top:20%;text-align:center;font-size:21px;opacity:0;text-shadow:0 2px 14px #101a30}#say b{display:block;font-size:clamp(34px,6vw,58px);line-height:1}#say.on{animation:s 3.4s both}@keyframes s{0%{opacity:0;transform:translateY(8px)}10%,72%{opacity:1;transform:none}100%{opacity:0}}
+#hurt{opacity:0;background:radial-gradient(ellipse at center,#cfe3f500 42%,#d5e6f5b8 82%,#f2f8ff 108%)}
+.pad{display:none}.touch.play .pad{display:block}.pad button{position:fixed;pointer-events:auto;border-radius:50%;padding:0;width:62px;height:62px;font-size:16px;background:#101a3066;border:2px solid #f3f1ee80;touch-action:none}#bfire{right:26px;bottom:44px;width:92px!important;height:92px!important;background:#ff843699!important;font-size:19px!important}#bjump{right:130px;bottom:30px}#bvent{right:38px;bottom:152px}#bpause{right:18px;top:16px;width:52px!important;height:48px!important;border-radius:4px!important}
+#nub{position:fixed;width:104px;height:104px;margin:-52px;border:2px solid #f3f1ee66;border-radius:50%;pointer-events:none}#nub i{position:absolute;inset:28px;border-radius:50%;background:#f3f1ee99}
+@media(max-height:560px){dl{display:none!important}h1{font-size:44px}#msg{margin:6px 0 12px}}@media(prefers-reduced-motion:reduce){#say.on{animation-timing-function:step-end}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script></head>
+<body><canvas id="c"></canvas><div id="hurt"></div>
+<div id="hud" hidden><div id="top"><b id="wave"></b><span id="score"></span></div><div id="cross"></div><div id="say" role="status"></div><div id="hp"><i></i></div><div id="heat"><i></i></div>
+<div class="pad"><button id="bfire">Fire</button><button id="bjump">Jump</button><button id="bvent">Vent</button><button id="bpause">Pause</button></div><div id="nub" hidden><i></i></div></div>
+<main id="menu"><div><h1 id="title">Boltcatcher</h1><p id="msg">Skarn, outside mining station Deepcut 9. The snow keeps every step you take and every shot you fire.</p>
+<div id="bar" role="progressbar" aria-label="Loading"><i></i></div><div id="go" hidden><button id="resume" hidden>Keep playing</button><button id="play">Hold the door</button><button id="roam">Just explore</button><button id="sound">Sound: on</button></div>
+<dl class="k"><dt>Move</dt><dd>W A S D, Shift to run, Space to jump</dd><dt>Shoot</dt><dd>Left mouse. Right mouse to aim</dd><dt>Vent heat</dt><dd>R, before the gauge hits red</dd><dt>Pause</dt><dd>Esc or P</dd></dl>
+<dl class="t"><dt>Move</dt><dd>Drag on the left side. Push all the way up to run</dd><dt>Look</dt><dd>Drag on the right side</dd></dl></div></main>
+<script type="module" src="game.js"></script></body></html>
