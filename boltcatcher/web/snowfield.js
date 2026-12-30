@@ -57,19 +57,19 @@ export class SnowField {
     const sd = ++this.count % 97, c = Math.cos(dir), s0 = Math.sin(dir), n = this.n, w = this._win(x, z, .62), p0 = this.attr(x, z, 0), here = this.get(x, z), h0 = Math.max(.06, this.depth + here) / U;
     const sink = Math.min(h0 * .45, 1.58 * weight ** .6) * (1 - .88 * p0), weak = noise(sd * 1.31, 7) > .5 ? 1 : -1, L = [], rimW = []; let dug = 0, sum = 0;
     const shape = (px, pz) => {
-      const rx = (px - x) / U, ry = (pz - z) / U, u = rx * c + ry * s0, v = (-rx * s0 + ry * c) * side, X = px / U, Y = pz / U, tear = (noise(X * 2.2, Y * 2.2, sd) - .5) * .13 + (noise(X * 7, Y * 7, sd + 1) - .5) * .08;
-      const cv = .10 * Math.cos(u * 1.3) - .06, half = .50 + .20 * smooth(-.35, .75, u) - .13 * Math.exp(-(((u + .28) / .42) ** 2)), s = Math.max(capsule(u, v + cv, -1.06, .50, .88, .70), Math.abs(v + cv) - half); return [u, v, s, tear, X, Y] };
+      const rx = (px - x) / U, ry = (pz - z) / U, u = rx * c + ry * s0, v = (-rx * s0 + ry * c) * side, X = px / U, Y = pz / U, tear = (noise(X * 1.3, Y * 1.3, sd) - .5) * .13;
+      const cv = .10 * Math.cos(u * 1.3) - .06, half = .39 + .15 * smooth(-.35, .75, u) - .13 * Math.exp(-(((u + .28) / .42) ** 2)), s = Math.max(capsule(u, v + cv, -1.12, .41, .98, .56), Math.abs(v + cv) - half); return [u, v, s, tear, X, Y] };
     for (let j = w[1]; j < w[3]; j++) for (let i = w[0]; i < w[2]; i++) {
       const px = this.ox + (i + .5) * this.cell, pz = this.oz + (j + .5) * this.cell; if (Math.hypot(px - x, pz - z) > .6) { rimW.push(0); continue }
       const [u, v, s, tear, X, Y] = shape(px, pz), k = j * n + i;
       const lug = (.5 + .5 * Math.cos((u + .22 * Math.abs(v)) * 6.2832 / .66)) * smooth(-.04, -.16, s) * smooth(.10, .24, Math.abs(u + .30)), sole = 1 + .07 * smooth(-.5, -1, u) + .03 * smooth(.6, 1.3, u) - .09 * Math.exp(-(((u + .28) / .30) ** 2)) - .20 * lug;
-      const run = sink * (.13 + .13 * noise(X * 1.7, Y * 1.7, sd + 10) + .24 * smooth(-.1, .6, v * weak) * smooth(1.5, .3, Math.abs(u - .1))) + .02; let wall = clamp01(1 - (s + tear * 1.3) / run); if (s + tear * .4 < 0) wall = 1;
-      const press = wall * sink * (s < .1 ? sole : 1), toe = smooth(.26, -.20, capsule(u, v, 1, .52, 2.9, .26) + tear * 1.6) * smooth(3.3, 1.1, u) * .5, heel = smooth(.22, -.16, capsule(u, v, -2, .26, -1, .40) + tear * 1.6) * smooth(-2.4, -1.1, u) * .26;
+      const run = sink * (.22 + .10 * noise(X * .9, Y * .9, sd + 10) + .10 * smooth(-.1, .6, v * weak) * smooth(1.5, .3, Math.abs(u - .1))) + .02; const wall = smooth(run * .75, -run * .35, s + tear);
+      const press = wall * sink * (s < .1 ? sole : 1), toe = smooth(.26, -.20, capsule(u, v, .9, .60, 1.75, .42) + tear * 1.6) * smooth(2.4, 1.2, u) * .24, heel = smooth(.22, -.16, capsule(u, v, -2, .26, -1, .40) + tear * 1.6) * smooth(-2.4, -1.1, u) * .26;
       const drag = Math.max(Math.max(toe, heel) * sink * (.75 + .5 * noise(X * 3, Y * 3, sd + 2)) - press, 0), old = this.dh[k];
       if (press > .02 * sink) { const nu = Math.min(old, here - press * U); dug += (old - nu) * .45; this.dh[k] = nu } if (drag > 0) { const d = Math.min(drag * U, (this.depth + this.dh[k]) * .5); this.dh[k] -= d; dug += d }
-      const clump = noise(X * 1.5, Y * 1.5, sd + 3) * .9 + noise(X * 4.5, Y * 4.5, sd + 4) * .7 + noise(X * 11, Y * 11, sd + 5) * .35 - .55, lip = s - run * .9;
-      const r = smooth(0, .16, lip) * Math.exp(-Math.max(lip, 0) / (.20 + .55 * smooth(.6, 1.8, u))) * Math.max(clump, .03) * (.16 + 3.2 * smooth(.7, 1.9, u)) * (1 - .92 * smooth(.02, .12, drag)) * smooth(6, 4.6, Math.hypot(u, v)); rimW.push(r); sum += r }
-    if (sum > 0) { let q = 0; const cap = .042; for (let j = w[1]; j < w[3]; j++) for (let i = w[0]; i < w[2]; i++) { const r = rimW[q++]; if (r > 0) this.dh[j * n + i] += cap * Math.tanh(r / sum * dug * .7 / cap) } }
+      const clump = noise(X * 1.5, Y * 1.5, sd + 3) * .9 + noise(X * 2.4, Y * 2.4, sd + 4) * .7 - .40, lip = s - run * .7;
+      const r = smooth(0, .30, lip) * Math.exp(-Math.max(lip, 0) / (.20 + .55 * smooth(.6, 1.8, u))) * Math.max(clump, .03) * (.16 + 3.2 * smooth(.7, 1.9, u)) * (1 - .92 * smooth(.02, .12, drag)) * smooth(6, 4.6, Math.hypot(u, v)); rimW.push(r); sum += r }
+    if (sum > 0) { let q = 0; const cap = .030; for (let j = w[1]; j < w[3]; j++) for (let i = w[0]; i < w[2]; i++) { const r = rimW[q++]; if (r > 0) this.dh[j * n + i] += cap * Math.tanh(r / sum * dug * .7 / cap) } }
     const A = this.at, firm = 255 * (.55 + .3 * Math.min(1, weight)); this._paint(w, (px, pz, o) => { const [u, v, s] = shape(px, pz); if (Math.hypot(u, v) > 6) return; const e = smooth(.10, -.04, s);
       A[o] = Math.max(A[o] * (s < 1 ? .9 : 1), e * firm); A[o + 1] = Math.min(255, s < -.05 ? A[o + 1] * .3 : A[o + 1] + 255 * (.16 + .6 * smooth(.7, 1.9, u)) * Math.exp(-Math.max(s, 0) / .7)); A[o + 2] *= 1 - .7 * smooth(.05, -.05, s) });
     this._touch(w); return sink * U;
