@@ -122,7 +122,7 @@ export function solid(kind, color = [1, 1, 1], {rust = .5, snow = .55, frost = .
         #elif KIND == 2 || KIND == 3
           float k = KIND == 3 ? .0016 : .16; vec4 a = tri(vW * k, N0), f = tri(vW * k * 6., N0); float la = texture2D(uNoise, vec2((vW.x + vW.z) * k * .1, vW.y * k * 2.6 + a.r * .1)).g;
           c = mix(vec3(.016, .017, .022), vec3(.060, .057, .062), smoothstep(.3, .7, a.r)); c = mix(c, vec3(.095, .074, .062), smoothstep(.52, .7, la) * .5); gR = .75; gB = (vec3(a.g, f.g, a.r) - .5) * (KIND == 2 ? .7 : 1.3) + (f.rgg - .5) * vec3(.9, .4, -.9);
-          if (KIND == 2) { vec4 d = tri(vW * .42, N0), g = tri(vW * 2.3, N0); float ck = smoothstep(.055, .0, d.a); c *= mix(.7, 1.45, g.r * .6 + d.g * .4) * (1. - ck * .75); gB += (g.rgb - .5) * vec3(.75, .5, -.75) + (d.gbr - .5) * vec3(.8, .5, -.8); c = mix(c, vec3(.16, .15, .15), smoothstep(.60, .72, g.g * .5 + d.b * .55) * .5); } float sn = smoothstep(KIND == 3 ? .52 : .56, KIND == 3 ? .80 : .82, N0.y + (a.g - .5) * .7 + (f.r - .5) * .45); c = mix(c, vec3(.84, .88, .93), sn);
+          if (KIND == 2) { vec4 d = tri(vW * .42, N0), g = tri(vW * 2.3, N0); float ck = smoothstep(.055, .0, d.a); c *= mix(.7, 1.45, g.r * .6 + d.g * .4) * (1. - ck * .75); gB += (g.rgb - .5) * vec3(.75, .5, -.75) + (d.gbr - .5) * vec3(.8, .5, -.8); c = mix(c, vec3(.16, .15, .15), smoothstep(.60, .72, g.g * .5 + d.b * .55) * .5); } float sn = KIND == 3 ? smoothstep(.52, .80, N0.y + (a.g - .5) * .7 + (f.r - .5) * .45) : smoothstep(.60, .80, N0.y + (a.g - .5) * .30 + (f.r - .5) * .16); c = mix(c, vec3(.84, .88, .93), sn);
         #elif KIND == 4
           vec4 a = tri(vW * .7, N0); c = vec3(.87, .90, .94); gR = .8; gB = (a.rgg - .5) * vec3(.4, .2, -.4);
         #elif KIND == 5
