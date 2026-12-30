@@ -1,4 +1,7 @@
-# Used by Netlify when the base directory is boltcatcher/web. Plain files, nothing to build.
+# Used by Netlify when the base directory is boltcatcher/web.
+# It serves the night version: this folder's shared files with ../night over them.
+# For the daytime game instead: command = "" and publish = "."
 [build]
-  command = ""
-  publish = "."
+  command = "sh ../night/site.sh"
+  publish = "dist"
+  ignore = "exit 1"
