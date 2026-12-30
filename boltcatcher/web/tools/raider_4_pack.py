@@ -10,7 +10,7 @@ PAL = {'SlatePaint': (.062, .078, .094, .5, .25, 0, .55), 'RustRed': (.255, .040
        'BlackPaint': (.045, .052, .065, .44, .45, 5, .3), 'RawSteel': (.30, .295, .285, .42, .95, 5, .2), 'TarnishedBrass': (.40, .26, .095, .42, .92, 5, .1), 'GripWood': (.16, .075, .032, .55, 0, 2, 0)}
 names = list(PAL); unknown = set()
 def mid(m):
-    m = {'FinSteel': 'RawSteel', 'OiledSteel': 'OldIron', 'PlateSteel': 'RawSteel', 'Cord': 'Webbing', 'Parkerized': 'OldIron'}.get(m, m)
+    m = {'FinSteel': 'RawSteel', 'OiledSteel': 'BlackPaint', 'PadLeather': 'OldLeather', 'BootLeather': 'OldLeather', 'BootRubber': 'Rubber', 'PowderSnow': 'DriftSnow', 'CoatedGlass': 'SensorGlass', 'PlateSteel': 'RawSteel', 'Cord': 'Webbing', 'Parkerized': 'BlackPaint'}.get(m, m)
     if m not in PAL: unknown.add(m); return names.index('BlackPaint')
     return names.index(m)
 def load(ps):
