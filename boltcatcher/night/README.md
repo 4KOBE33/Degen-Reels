@@ -1,4 +1,4 @@
-# Night version (in progress)
+# Dead Frost (the night version, in progress)
 
 Always night, a flashlight, melee, and waves of the dead on an open plain. These files go over a copy of `../web`; everything else is shared.
 
