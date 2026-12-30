@@ -17,7 +17,7 @@
 #menu #go button:hover,#menu #go button:focus-visible{color:var(--hot);outline:none}#menu #go button:hover::after,#menu #go button:focus-visible::after{transform:none;background:var(--hot)}
 /* title */
 #menu[data-at=title] #panel:not(.ctl),#menu[data-at=load] #panel{margin:auto auto 0}
-#menu[data-at=title] h1,#menu[data-at=load] h1{width:min(88vw,1240px,132vh);aspect-ratio:2000/560;color:transparent;font-size:0;margin-bottom:clamp(4px,1.6vh,18px)}
+#menu[data-at=title] h1,#menu[data-at=load] h1{width:min(88vw,1240px,132vh);aspect-ratio:2000/610;color:transparent;font-size:0;margin-bottom:clamp(4px,1.6vh,18px)}
 :is(.plain,.flat) #menu[data-at=title] h1,:is(.plain,.flat) #menu[data-at=load] h1{aspect-ratio:auto;font-size:clamp(60px,15vw,170px);color:var(--ice)}:is(.plain,.flat) #menu h1 span{font-size:.3em;letter-spacing:.3em;margin-top:.3em}
 /* the loading line: frost creeping along it */
 #bar{width:min(460px,72vw);height:22px;margin:13px 0;background:linear-gradient(#cfe4f233,#cfe4f233) 0 100%/100% 1px no-repeat}#bar i{background:url(frost.webp) 0 100%/460px 22px repeat-x;border-bottom:1px solid #eaf6ff;transition:width .3s}
@@ -30,12 +30,12 @@
 #tally dt{order:2;margin-top:5px;font-size:17px;line-height:1.2;color:var(--dim)}#tally dd{margin:0;font:900 clamp(40px,7.4vh,60px)/.92 "Big Shoulders","Arial Narrow",sans-serif;font-variant-numeric:tabular-nums;color:#f4faff}
 #tally .new{position:relative}#tally .new dd{color:var(--hot);animation:best 1.1s 1.7s cubic-bezier(.2,.9,.2,1) both}#tally .new dt{color:var(--hot)}#tally .new dt::before{content:"New "}#tally .new dt{text-transform:lowercase}#tally .new dt::first-letter{text-transform:uppercase}
 @keyframes best{0%{transform:scale(1);text-shadow:none}30%{transform:scale(1.26);text-shadow:0 0 34px #ffb35c}100%{transform:none;text-shadow:0 0 14px #ffb35c66}}
-.iced #menu[data-at=dead][data-by=cold]{--ice:#0a1823;--dim:#14293a;--line:#0a18233d;--hot:#7a2c00}.iced #menu[data-at=dead][data-by=cold] #msg,.iced #menu[data-at=dead][data-by=cold] #go button{color:#122836;text-shadow:none}.iced #menu[data-at=dead][data-by=cold] #tally{text-shadow:none}.iced #menu[data-at=dead][data-by=cold] #tally dd,.iced #menu[data-at=dead][data-by=cold] #go button.first{color:#06121b}.iced #menu[data-at=dead][data-by=cold] #tally .new dd,.iced #menu[data-at=dead][data-by=cold] #go button:hover,.iced #menu[data-at=dead][data-by=cold] #go button:focus-visible{color:var(--hot)}.iced #menu[data-at=dead][data-by=cold] #go button.first::after{background:#0a1823}
+#menu[data-at=dead][data-by=cold]{--dim:#cfe6ec}
 .iced #menu[data-by=cold][data-at=dead] #msg,.iced #menu[data-by=cold][data-at=dead] #tally,.iced #menu[data-by=cold][data-at=dead] #go{animation:thaw2 .9s 2.7s both}@keyframes thaw2{from{opacity:0}}
 /* paused */
 #menu[data-at=pause] h1{font-size:clamp(54px,12vh,92px);color:#eef7fd}#menu[data-at=pause] #tally{margin:clamp(12px,3vh,26px) 0}#menu[data-at=pause] #tally dd{font-size:38px}#menu[data-at=pause] #go{flex-direction:column;gap:0}.plain #menu[data-at=pause],.plain #menu[data-at=dead]{background:#050b12d9}
 /* controls and settings */
-#menu:has(.ctl){background:#040a11b8}#panel.ctl{max-width:660px;text-align:left;align-items:stretch}
+#menu:has(.ctl){background:#040a11cd}#panel.ctl{--hot:#9bd8f7}#panel.ctl{max-width:660px;text-align:left;align-items:stretch}
 #ctl h2,#set h2{margin:0 0 12px;font:900 clamp(44px,9vh,68px)/.9 "Big Shoulders","Arial Narrow",sans-serif;text-transform:uppercase;color:#eef7fd}#ctl .how{margin:0 0 10px;font-size:18px;color:var(--dim)}#ctl p:not(.how){margin:18px 0 8px;font-size:17px;color:var(--dim)}#fps{margin:14px 0 18px;font-size:16px;max-width:34em;color:var(--dim)}
 #menu .row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 18px;margin:0;padding:5px 0;border-bottom:1px solid var(--line);font-size:19px}#menu .row>span:first-child{width:auto}
 #menu .row button{min-height:44px;padding:6px 16px;font-size:18px;color:#d5e3ed}#menu .row button:hover{color:var(--hot)}.seg{display:flex;gap:0}#menu .seg button{color:var(--dim)}#menu .seg button[aria-pressed=true]{background:#d9ebf6;color:#07131d;font-weight:700}

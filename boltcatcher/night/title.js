@@ -17,16 +17,16 @@ void main() {
   if (uGo > 0.) {                                                                              // it breaks, and the pieces fall away
     vec2 q = vUv - .5; if (asp < 1.) q = vec2(q.y, -q.x); float r = (asp < 1. ? 1. / asp : asp) / 1.6; q *= r > 1. ? vec2(1., 1. / r) : vec2(r, 1.); q += .5;
     vec2 e = vec2(1. / 800., 1. / 500.), t0 = texture(uData, q).rg, t1 = texture(uData, q + vec2(e.x, 0.)).rg, t2 = texture(uData, q + vec2(0., e.y)).rg, tl = (t0 * 2. - 1.) * uStar;
-    float d = length((q - vec2(.7406, .60)) * vec2(1.6, 1.)), run = smoothstep(0., .24, uGo) * 1.7, on = smoothstep(run, run - .12, d), gone = smoothstep(.30, 1., uGo), k = .5 + .5 * tl.x;
+    float d = length((q - vec2(.8406, .415)) * vec2(1.6, 1.)), run = smoothstep(0., .24, uGo) * 1.7, on = smoothstep(run, run - .12, d), gone = smoothstep(.30, 1., uGo), k = .5 + .5 * tl.x;
     crack = smoothstep(.05, .22, length(t1 - t0) + length(t2 - t0)) * on * uStar; star = texture(uIce, q + tl * .06 * gone).rgb * on * uStar * (1. - .6 * gone); star *= star; flashy = exp(-d * 5.) * on * (1. - gone);
     uv += tl * (.018 * on + .30 * gone * gone) + vec2(0., .22 * gone * gone * (.4 + k)); hole = uStar > .5 ? 1. - smoothstep(k * .45, k * .45 + .40, gone) : 1. - gone;
   }
   vec2 iv = (uv - .5) * uFit.xy + uFit.zw + uLean * .006; vec2 wob = vec2(fb(iv * 5. + uT * .05), fb(iv * 5. + 9. - uT * .04)) - .48; iv += wob * .0022;
-  vec3 back = sq(texture(uCold, iv).rgb), lamp = sq(texture(uWarm, iv).rgb); { vec2 g = (iv - uFace - vec2(.0, .07)) * vec2(uTall > .5 ? .60 : 1.25, 1.); back = mix(back, vec3(dot(back, vec3(.3, .55, .15))) * vec3(.80, 1.02, 1.18), .12) * (.34 + .68 * exp(-dot(g, g) * 7.)); } lamp = mix(lamp, dot(lamp, vec3(.35, .55, .10)) * vec3(1.18, .98, .74), .55); vec2 bd = (vUv - uBeam) * vec2(asp, 1.) / (asp < 1. ? .62 : 1.); float r = length(bd), a = atan(bd.y, bd.x);
+  vec3 back = sq(texture(uCold, iv).rgb), lamp = sq(texture(uWarm, iv).rgb); { vec2 g = (iv - uFace - vec2(.0, .07)) * vec2(uTall > .5 ? .60 : 1.25, 1.); back = mix(back, vec3(dot(back, vec3(.3, .55, .15))) * vec3(.80, 1.02, 1.18), .12) * (.34 + .68 * exp(-dot(g, g) * 7.)); } lamp = mix(lamp, dot(lamp, vec3(.35, .55, .10)) * vec3(.80, .885, .90), .85); vec2 bd = (vUv - uBeam) * vec2(asp, 1.) / (asp < 1. ? .62 : 1.); float r = length(bd), a = atan(bd.y, bd.x);
   float hot = exp(-r * r * 44.) * 1.1 + .34 * smoothstep(.30, .12, r) + .03 * sin(r * 90. + sin(a * 3.)) * smoothstep(.32, .14, r); hot *= uLamp;
   vec3 c = back * uBack + lamp * hot * 1.5; c += vec3(1., .66, .36) * hot * .006;
   // its eyes give the light back
-  vec2 ed = (iv - uFace) * vec2(uTall > .5 ? .462 : 1.6, 1.); c += lamp * exp(-dot(ed, ed) * 900.) * hot * 1.6;
+  vec2 ed = (iv - uFace) * vec2(uTall > .5 ? .462 : 1.6, 1.); c += lamp * exp(-dot(ed, ed) * 900.) * hot * .5; c += vec3(.30, .62, .75) * exp(-dot(ed, ed) * 26000.) * (.5 + .5 * smoothstep(.75, 1., sin(uT * .55)));
   // breath on the inside of the ice
   { vec2 bq = ed + vec2(0., .11); float b = smoothstep(.17, .02, length(bq * vec2(1., 1.25)) + (fb(iv * 14. + uT * .06) - .5) * .13) * uFog; c = mix(c, vec3(.030, .050, .066) * (uBack * 1.5 + .2) + vec3(.22, .14, .075) * hot * .4 + c * .45, b * .75); }
   vec2 v = (vUv - .5) * vec2(1.05, 1.); c *= 1. - .72 * smoothstep(.10, .58, dot(v, v)); c *= 1. - .72 * smoothstep(.40, .02, vUv.y);
