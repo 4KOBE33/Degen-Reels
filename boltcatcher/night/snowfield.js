@@ -130,6 +130,13 @@ export class SnowField {
     if (!this.inside(x, z, 1)) return; const w = this._win(x, z, r), n = this.n, K = this.k, d = this.dh, o = 2; for (let j = w[1]; j < w[3]; j++) { const J = (j & K) * n, U_ = (j - o & K) * n, D = (j + o & K) * n; for (let i = w[0]; i < w[2]; i++) { const u = this.ox + (i + .5) * this.cell - x, v = this.oz + (j + .5) * this.cell - z, q = (u * u + v * v) / (r * r); if (q >= 1) continue; const I = i & K, a = (d[U_ + I] + d[D + I] + d[J + (i - o & K)] + d[J + (i + o & K)]) * .25; d[J + I] += (a - d[J + I]) * k * (1 - q) } }
     this._paint(w, (px, pz, q) => { const e = 1 - Math.hypot(px - x, pz - z) / r; if (e > 0) { this.at[q] = Math.max(this.at[q], 170 * Math.min(1, e * 2)); this.at[q + 1] = Math.max(this.at[q + 1], 120 * e) } }); this._touch(w);
   }
+  /** Blood: drops and streaks thrown along (dx, dz), k = how much; pool = radius of a puddle that spreads instead. */
+  bleed(x, z, dx, dz, k = 1, pool = 0) {
+    if (!this.inside(x, z, 4)) return; const A = this.at, L = Math.hypot(dx, dz) || 1, c = dx / L, s = dz / L, blot = (bx, bz, r, long, ca, sa, v, wob) => { const w = this._win(bx, bz, r * long + this.cell * 2), sd = bx * 3.1 + bz; this._paint(w, (px, pz, o) => { const u = (px - bx) * ca + (pz - bz) * sa, q = (pz - bz) * ca - (px - bx) * sa, d = Math.hypot(u / long, q) / r, e = 1 - d + (wob ? (noise(px * 2.3 + 40, pz * 2.3 + 40, 5) - .5) * 1.15 : 0); if (e > 0) A[o + 3] = Math.max(A[o + 3], Math.min(255, 255 * v * Math.min(1, e * 1.7))) }); this._touch(w) };
+    if (pool) { blot(x, z, pool, 1.25, c, s, 1, true); return }
+    for (let i = 0, n = Math.round(9 + 13 * k); i < n; i++) { const h = Math.random(), a = (Math.random() + Math.random() - 1) * (.95 - .5 * h), d = .1 + h * h * (1.2 + 1.9 * k) + Math.random() * .25, ca = c * Math.cos(a) - s * Math.sin(a), sa = s * Math.cos(a) + c * Math.sin(a), r = (.045 + .10 * Math.random() ** 3) * (1 - .3 * h) * (.8 + .4 * k); blot(x + ca * d, z + sa * d, r, 1 + 3.2 * h, ca, sa, .5 + .5 * Math.random(), false) }
+    blot(x + c * .15, z + s * .15, .16 + .10 * k, 1.5, c, s, .8, true);
+  }
   /** Something small and hard drops in: a dent r wide and d deep. */
   dent(x, z, r, d) {
     if (!this.inside(x, z, 1)) return; const w = this._win(x, z, r * 1.7 + this.cell), n = this.n; for (let j = w[1]; j < w[3]; j++) for (let i = w[0]; i < w[2]; i++) { const q = Math.hypot(this.ox + (i + .5) * this.cell - x, this.oz + (j + .5) * this.cell - z) / r, k = (j & n - 1) * n + (i & n - 1); if (q < 1.7 && this.dh[k] > d - this.depth) this.dh[k] += -d * smooth(1.25, .3, q + (noise(i * .31, j * .31, 3) - .5) * .7) }
@@ -144,7 +151,7 @@ export class SnowField {
       const hole = D[o] * m0 + D[o + 2] * m1 + D[q] * m2 + D[q + 2] * m3, up = D[o + 1] * m0 + D[o + 3] * m1 + D[q + 1] * m2 + D[q + 3] * m3; let h = this.dh[k];
       if (hole > 0) { const z0 = r2 < .16 ? core * smooth(.40, .10, Math.sqrt(r2)) : 0, d = Math.min(hole * deep + z0, Math.max(0, top + h)); h -= d; dug += d } if (up > 0) { const lift = up * rim * (throwOn ? 1 + throwOn * u / (Math.sqrt(r2) + .01) : 1); h += Math.max(lift, 0) * (h > .12 ? .3 : 1) } this.dh[k] = h }
     const A = this.at, Q = t.a; for (let j = w[1] >> 1; j < w[3] >> 1; j++) for (let i = w[0] >> 1; i < w[2] >> 1; i++) { const rx = this.ox + (i * 2 + 1) * this.cell - x, rz = this.oz + (j * 2 + 1) * this.cell - z, u = rx * cu + rz * su, v = rz * cv - rx * sv, I = (u + E) * k0 | 0, J = (v + E) * k0 | 0; if (u < -E || v < -E || I >= S || J >= S) continue;
-      const q = (J * S + I) * 4, ice = Q[q + 1], o = ((j & this.m - 1) * this.m + (i & this.m - 1)) * 4; if (!(Q[q] | ice | Q[q + 2] | Q[q + 3])) continue; A[o] *= 1 - Q[q + 3] / 255; A[o + 1] = Math.max(A[o + 1] * (1 - Q[q + 3] / 255), Q[q]); A[o + 2] = Math.max(A[o + 2] * (1 - .3 * Q[q] / 255), ice); A[o + 3] = Math.min(255, Math.max(A[o + 3], Q[q + 2])) }
+      const q = (J * S + I) * 4, ice = Q[q + 1], o = ((j & this.m - 1) * this.m + (i & this.m - 1)) * 4; if (!(Q[q] | ice | Q[q + 2] | Q[q + 3])) continue; A[o] *= 1 - Q[q + 3] / 255; A[o + 1] = Math.max(A[o + 1] * (1 - Q[q + 3] / 255), Q[q]); A[o + 2] = Math.max(A[o + 2] * (1 - .3 * Q[q] / 255), ice); A[o + 3] *= 1 - Q[q + 3] / 255 }
     this._touch(w); out.thrown = dug * this.cell * this.cell; return out;
   }
   /** Wind slowly fills everything back in, a few disturbed tiles at a time. rate 1 = about six minutes for a footprint. */
@@ -153,7 +160,8 @@ export class SnowField {
     while (todo--) {
       const k = this.queue.shift(), T = this.T, i0 = k % this.tn * T, j0 = Math.floor(k / this.tn) * T, n = this.n, wait = this.clock - (this.live[k] > 1 ? this['t' + k] : this.clock); if (wait < 3 && this.live[k] > 1) { this.queue.push(k); continue }
       const f = Math.exp(-wait * rate / 130), a = Math.exp(-wait * rate / 170); let most = 0; for (let j = j0; j < j0 + T; j++) for (let i = j * n + i0, e = i + T; i < e; i++) { const v = this.dh[i] *= f; if (v > most) most = v; else if (-v > most) most = -v }
-      if (most < .0012) { this.live[k] = 0; delete this['t' + k]; for (let j = j0; j < j0 + T; j++) this.dh.fill(0, j * n + i0, j * n + i0 + T) } else { this.live[k] = 2; this['t' + k] = this.clock; this.queue.push(k) }
+      let red = false; if (most < .0012) for (let j = j0 >> 1; j < (j0 + T) >> 1 && !red; j++) for (let o = (j * this.m + (i0 >> 1)) * 4 + 3, e = o + T * 2; o < e; o += 4) if (this.at[o] > 5) { red = true; break }
+      if (most < .0012 && !red) { this.live[k] = 0; delete this['t' + k]; for (let j = j0; j < j0 + T; j++) this.dh.fill(0, j * n + i0, j * n + i0 + T) } else { this.live[k] = 2; this['t' + k] = this.clock; this.queue.push(k) }
       const gone = !this.live[k]; for (let j = j0 >> 1; j < (j0 + T) >> 1; j++) for (let o = (j * this.m + (i0 >> 1)) * 4, e = o + T * 2; o < e; o++) this.at[o] = gone ? 0 : this.at[o] * a;
       const w = [i0, j0, i0 + T, j0 + T]; this.dirtyH.push(w); this.dirtyA.push(w.map(v => v >> 1));
     }
