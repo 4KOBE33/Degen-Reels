@@ -125,6 +125,11 @@ export class SnowField {
     const m = 6, h = Math.ceil((w[3] - w[1]) / m / 2) * 2; for (const i of [2, 3, 1, 4, 0, 5]) { const b = [w[0], w[1] + i * h, w[2], Math.min(w[3], w[1] + i * h + h)]; if (b[3] > b[1]) this.jobs.push([t, x, z, Math.cos(a), Math.sin(a), R, Math.min(this.depth, .45), 0, 1, 1, 0, b]) } this.wait = 1; return out }
   /** A charge's hole is pressed in strips, middle first, one or two a frame. */
   work(k = 1) { if (this.wait) { this.wait = 0; return } while (k-- && this.jobs.length) this._press(...this.jobs.shift()) }
+  /** Many boots on one spot: the edges break down and it becomes a lumpy path. */
+  churn(x, z, r, k = .5) {
+    if (!this.inside(x, z, 1)) return; const w = this._win(x, z, r), n = this.n, K = this.k, d = this.dh, o = 2; for (let j = w[1]; j < w[3]; j++) { const J = (j & K) * n, U_ = (j - o & K) * n, D = (j + o & K) * n; for (let i = w[0]; i < w[2]; i++) { const u = this.ox + (i + .5) * this.cell - x, v = this.oz + (j + .5) * this.cell - z, q = (u * u + v * v) / (r * r); if (q >= 1) continue; const I = i & K, a = (d[U_ + I] + d[D + I] + d[J + (i - o & K)] + d[J + (i + o & K)]) * .25; d[J + I] += (a - d[J + I]) * k * (1 - q) } }
+    this._paint(w, (px, pz, q) => { const e = 1 - Math.hypot(px - x, pz - z) / r; if (e > 0) { this.at[q] = Math.max(this.at[q], 170 * Math.min(1, e * 2)); this.at[q + 1] = Math.max(this.at[q + 1], 120 * e) } }); this._touch(w);
+  }
   /** Something small and hard drops in: a dent r wide and d deep. */
   dent(x, z, r, d) {
     if (!this.inside(x, z, 1)) return; const w = this._win(x, z, r * 1.7 + this.cell), n = this.n; for (let j = w[1]; j < w[3]; j++) for (let i = w[0]; i < w[2]; i++) { const q = Math.hypot(this.ox + (i + .5) * this.cell - x, this.oz + (j + .5) * this.cell - z) / r, k = (j & n - 1) * n + (i & n - 1); if (q < 1.7 && this.dh[k] > d - this.depth) this.dh[k] += -d * smooth(1.25, .3, q + (noise(i * .31, j * .31, 3) - .5) * .7) }

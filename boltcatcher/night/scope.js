@@ -2,12 +2,12 @@
 // Costs: 3 draw calls, about 3,700 triangles, no second view of the world and no extra pass. The picture through it is the real one: the iris disc writes depth
 // first, so the gun behind it is never drawn, and the whole view narrows by ZOOM.
 import {TUNE, spread, zoneHeat} from './gunplay.js';
-export const ZOOM = 2.2, AXIS = .1035, SIDE = .005, REAR = -.0450;          // times closer; where the middle of the optic sits on the gun, metres
+export const ZOOM = 1.6, AXIS = .1035, SIDE = .005, REAR = -.0450;          // times closer; where the middle of the optic sits on the gun, metres
 const EYEVIEW = 40, OPEN = .0160, clamp = (x, a, b) => Math.min(b, Math.max(a, x)), ss = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t) };
 /** View angle of the world, degrees, for a (0 hip, 1 scoped). */
 export const narrow = (deg, a) => 2 * Math.atan(Math.tan(deg * Math.PI / 360) / (1 + (ZOOM - 1) * a)) * 180 / Math.PI;
 /** How far the gun's own zero is from the eye when scoped, so the opening fills about two thirds of the height (or most of the width on a tall phone). */
-export const eyeAt = aspect => { const frac = Math.min(.82, .92 * aspect); return -(OPEN / (frac * Math.tan(EYEVIEW * Math.PI / 360))) + REAR };
+export const eyeAt = aspect => { const frac = Math.min(.50, .80 * aspect); return -(OPEN / (frac * Math.tan(EYEVIEW * Math.PI / 360))) + REAR };
 export const gunView = a => 52 + (EYEVIEW - 52) * a;
 
 /** Take the old sight block off the gun's meshes; its rail stays as the seat for the new optic. */
@@ -65,6 +65,6 @@ export function scopeReticle(host) {
     const vis = Math.round(ss(.62, 1, g.ads) * 20) / 20; set('vis', vis, v => { el.style.opacity = v; el.style.visibility = v ? 'visible' : 'hidden' }); if (!vis) return; set('k', Math.round(clamp(innerHeight / 640, .8, 2) * 10) / 10, v => el.style.setProperty('--k', v));
     set('gap', Math.round((9 + spread(g) * 1000) * 2) / 2, v => arms.forEach(e => e.setAttribute('transform', `rotate(${e.dataset.a}) translate(${v} 0)`))); set('on', !!sight?.on, v => lock.setAttribute('class', v ? 'lock on' : 'lock')); set('far', sight?.far ? Math.round(sight.far) + ' m' : '', v => far.textContent = v);
     const h = Math.round(g.heat * 100) / 100, st = g.vent > 0 ? g.jam > 0 ? 'jam' : 'vent' : g.lock > 0 ? 'over' : g.boost > 0 ? 'boost' : h > .72 ? 'hot' : h > .06 ? 'warm' : 'cold'; set('st', st, v => gauge.setAttribute('class', 'gauge ' + v)); set('fill', st === 'boost' ? Math.round(g.boost / TUNE.boost * 100) / 100 : h, v => { fill.setAttribute('stroke-dashoffset', L * (1 - v)); now.setAttribute('transform', `rotate(${at(v)})`) });
-    set('zone', g.vent > 0 && !g.tried ? zoneHeat(g).map(x => x.toFixed(2)).join() : '', v => { if (v) { const [a, b] = v.split(','); zone.setAttribute('d', arc(at(+a), at(+b))) } zone.style.display = v ? '' : 'none' }); set('in', g.vent > 0 && !g.tried && g.ventAge >= g.zone[0] && g.ventAge <= g.zone[1], v => zone.classList.toggle('in', v)); set('fit', Math.round(Math.min(1, .92 * innerWidth / innerHeight / .82) * 50) / 50, v => { for (const e of [gauge, store, far]) e.setAttribute('transform', `scale(${v})`) }); set('n', g.store, v => { pips.forEach((e, i) => e.setAttribute('class', i < v ? 'full' : '')); store.style.display = v ? '' : 'none' });
+    set('zone', g.vent > 0 && !g.tried ? zoneHeat(g).map(x => x.toFixed(2)).join() : '', v => { if (v) { const [a, b] = v.split(','); zone.setAttribute('d', arc(at(+a), at(+b))) } zone.style.display = v ? '' : 'none' }); set('in', g.vent > 0 && !g.tried && g.ventAge >= g.zone[0] && g.ventAge <= g.zone[1], v => zone.classList.toggle('in', v)); set('fit', Math.round(Math.min(1, .92 * innerWidth / innerHeight / .82) * .61 * 50) / 50, v => { for (const e of [gauge, store, far]) e.setAttribute('transform', `scale(${v})`) }); set('n', g.store, v => { pips.forEach((e, i) => e.setAttribute('class', i < v ? 'full' : '')); store.style.display = v ? '' : 'none' });
   }};
 }

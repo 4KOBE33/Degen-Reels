@@ -1,7 +1,7 @@
 // Everything about how Skarn looks: sky, haze, snow, ice, rock and painted metal.
 import * as THREE from 'three';
 export const SUN = new THREE.Vector3(-.42, .40, -.815).normalize();
-export const U = {uT: {value: 0}, uNoise: {value: null}, uNear: {value: null}, uFar: {value: null}, uDirt: {value: null}, uH: {value: null}, uA: {value: null}, uC: {value: new THREE.Vector2()}, uField: {value: new THREE.Vector4()}, uCell: {value: .024}, uM: {value: 96}, uHeat: {value: 0}, uCrater: {value: Array.from({length: 12}, () => new THREE.Vector4(0, 0, 0, -99))}, uFine: {value: 1}};
+export const U = {uT: {value: 0}, uNoise: {value: null}, uNear: {value: null}, uFar: {value: null}, uDirt: {value: null}, uH: {value: null}, uA: {value: null}, uC: {value: new THREE.Vector2()}, uField: {value: new THREE.Vector4()}, uCell: {value: .024}, uM: {value: 96}, uHeat: {value: 0}, uLit: {value: 1}, uCrater: {value: Array.from({length: 12}, () => new THREE.Vector4(0, 0, 0, -99))}, uStain: {value: Array.from({length: 8}, () => new THREE.Vector4(0, 0, 0, -99))}, uFine: {value: 1}};
 
 const COMMON = /* glsl */`
 uniform float uT; uniform sampler2D uNoise;
@@ -50,7 +50,7 @@ export function sky() {
 export function snow(M) {
   U.uM.value = M; const mat = new THREE.MeshStandardMaterial({roughness: .75, envMapIntensity: 1});
   mat.onBeforeCompile = sh => {
-    share(sh, 'uT', 'uNoise', 'uNear', 'uFar', 'uDirt', 'uH', 'uA', 'uC', 'uField', 'uCell', 'uM', 'uCrater', 'uFine');
+    share(sh, 'uT', 'uNoise', 'uNear', 'uFar', 'uDirt', 'uH', 'uA', 'uC', 'uField', 'uCell', 'uM', 'uCrater', 'uStain', 'uFine');
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
       attribute float lv; uniform sampler2D uNear, uFar, uH; uniform vec2 uC; uniform vec4 uField; uniform float uCell, uM; varying vec3 vW; varying vec2 vG; varying vec3 vHole; vec3 P0; vec2 G0;
       vec3 bsp(sampler2D t, vec2 p, int n) { vec2 b = floor(p), f = p - b; ivec2 i = ivec2(b) - 1; vec2 g = 1. - f, f2 = f * f, f3 = f2 * f;
@@ -64,7 +64,7 @@ export function snow(M) {
       .replace('#include <beginnormal_vertex>', 'skarn(); vec3 objectNormal = normalize(vec3(-G0.x, 1., -G0.y));').replace('#include <begin_vertex>', 'vec3 transformed = P0; vW = P0; vG = G0;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
       #ifndef SKARN\n#define SKARN\n${COMMON}\n#endif
-      uniform sampler2D uH, uA, uDirt; uniform vec2 uC; uniform vec4 uField; uniform vec4 uCrater[12]; uniform float uFine; varying vec3 vW; varying vec2 vG; varying vec3 vHole; vec4 at; float gShade = 1., gAO = 1., gIce = 0.; vec3 gHot = vec3(0.);
+      uniform sampler2D uH, uA, uDirt; uniform vec2 uC; uniform vec4 uField; uniform vec4 uCrater[12], uStain[8]; uniform float uFine; vec3 gFlat = vec3(0., 1., 0.); varying vec3 vW; varying vec2 vG; varying vec3 vHole; vec4 at; float gShade = 1., gAO = 1., gIce = 0.; vec3 gHot = vec3(0.), gBlood = vec3(0.);
       float dH(vec2 p) { vec2 q = (p - uField.xy) / uField.z; return texture2D(uH, q).r; }
       float grit(vec2 p, float fade) { vec2 w = vec2(dot(p, vec2(.5, .866)), dot(p, vec2(-.866, .5))); w += (texture2D(uNoise, w * .012).rg - .5) * vec2(1., 1.5); float big = texture2D(uNoise, w * vec2(.035, .11)).r, calm = (1. - at.x) * (1. - at.z);
         float h = (texture2D(uNoise, p * .085).g - .5) * mix(.012, .022, fade) * calm + smoothstep(.44, .66, big) * .016 * calm + (texture2D(uNoise, w * vec2(.22, .75)).r - .5) * .005 * calm; { float s1 = texture2D(uNoise, w * vec2(.085, .50) + .37).g, s2 = texture2D(uNoise, w * vec2(.30, 1.5) + .11).r, brk = texture2D(uNoise, w * vec2(.21, .30) + .63).b, rp = texture2D(uNoise, w * vec2(1.3, .5) + big * .3).b, near = mix(.45, 1., fade); h += (smoothstep(.50, .56, s1) * smoothstep(.86, .56, s1) * .0056 * smoothstep(.46, .66, brk) + smoothstep(.52, .58, s2) * smoothstep(.85, .58, s2) * .0010 * smoothstep(.62, .46, brk) + rp * .0013) * calm * near * mix(.25, 1., smoothstep(.42, .60, texture2D(uNoise, w * vec2(.030, .055) + .2).r)); } h += (texture2D(uNoise, p * 1.3).b - .5) * mix(.0030, .034, at.y) * (1. - at.z) * fade + (texture2D(uNoise, p * .9).r - .5) * .05 * at.y * (1. - at.z) * fade; return h + (texture2D(uNoise, p * 1.1).r - .5) * .06 * at.z; }`)
@@ -75,18 +75,20 @@ export function snow(M) {
         if (inF > 0. && dist < 32. && uFine > 0.) {       // a low sun throws long shadows out of every footprint
           vec2 L = normalize(SUN.xz); float rise = SUN.y / length(SUN.xz), slope = dot(vG, L), j = fract(sin(dot(gl_FragCoord.xy, vec2(12.99, 78.23))) * 43758.5) * .5, occ = 0.;
           for (int i = 1; i < 13; i++) { if (uFine < 2. && (i & 1) == 0) continue; float t = (float(i) + j) * (float(i) + j) * .0066; float b = h0 + t * (rise - slope * .6) + .003; occ = max(occ, (dH(P + L * t) - b) / (.006 + t * .05)); } gShade = 1. - clamp(occ, 0., 1.) * smoothstep(32., 22., dist);
-          float a = 0.; for (int i = 0; i < 6; i++) { if (uFine < 2. && (i & 1) == 1) continue; float th = float(i) * 1.047 + j * 2.; a += dH(P + vec2(cos(th), sin(th)) * .13) + dH(P + vec2(cos(th), sin(th)) * .30); } gAO = clamp(1. - max(a / (uFine < 2. ? 6. : 12.) - h0, 0.) * 5.5, .25, 1.) * clamp(1. + max(h0, 0.) * 1.5, 1., 1.15); }
+          float a = 0.; for (int i = 0; i < 6; i++) { if (uFine < 2. && (i & 1) == 1) continue; float th = float(i) * 1.047 + j * 2.; a += dH(P + vec2(cos(th), sin(th)) * .13) + dH(P + vec2(cos(th), sin(th)) * .30); } gAO = clamp(1. - max(a / (uFine < 2. ? 6. : 12.) - h0, 0.) * 5.5, .58, 1.) * clamp(1. + max(h0, 0.) * 1.5, 1., 1.15); }
         gIce = at.z; float cr = texture2D(uNoise, vec2(dot(P, vec2(.5, .866)), dot(P, vec2(-.866, .5))) * vec2(.085, .50) + .37).g; vec3 col = mix(vec3(.84, .87, .92) + smoothstep(.46, .60, cr) * vec3(.06, .05, .03), vec3(.78, .84, .90), at.x * .7); col = mix(col, vec3(.27, .235, .21), dirt * (.45 + .4 * texture2D(uNoise, P * .23).r)); col = mix(col, mix(vec3(.045, .17, .26), vec3(.30, .50, .60), smoothstep(.35, .7, texture2D(uNoise, P * .7).r) * smoothstep(-.42, -.12, h0)), gIce * .92); diffuseColor.rgb = col;
+        for (int i = 0; i < 8; i++) { vec4 k = uStain[i]; float age = uT - k.w; if (age < 24. && k.z > 0.) { float r = distance(P, k.xy) / k.z; if (r < 1.6) { float n = texture2D(uNoise, P * .55).r * .7 + texture2D(uNoise, P * 1.9).g * .5, m = smoothstep(.62, .40, r * .55 + (n - .6) * .9 + .12 * (1. - smoothstep(0., 3., age))) * smoothstep(24., 16., age); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.085, .010, .009), m * .88); } } }
         for (int i = 0; i < 12; i++) { vec4 k = uCrater[i]; float age = uT - k.w; if (age < 9. && k.z > 0.) { float r = distance(P, k.xy) / k.z; if (r < 1.7) { float heat = exp(-pow(r / .40, 2.2)) * exp(-age / .8); gHot += (vec3(9., 1.5, .16) * heat + vec3(9., 5., 2.) * pow(heat, 5.)) * smoothstep(-.02, -.10, h0 + .05) + vec3(.9, .20, .03) * exp(-r * 2.) * exp(-age / .5); } } }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(.78, .16, gIce * .9);')
       .replace('#include <normal_fragment_begin>', `float faceDirection = 1.; float e = max(.016, dist * .0016), fd = smoothstep(26., 5., dist); vec2 X = vec2(e, 0.), Z = vec2(0., e); float g0 = grit(P, fd); vec2 gr = vG + vec2(grit(P + X, fd) - g0, grit(P + Z, fd) - g0) / e * smoothstep(160., 30., dist);
         if (inF > 0.) { float f = max(.024, dist * .0014); vec2 A = vec2(f, 0.), B = vec2(0., f); gr += vec2(dH(P + A) - dH(P - A), dH(P + B) - dH(P - B)) / (2. * f) * inF; }
-        vec3 wn = normalize(vec3(-gr.x, 1., -gr.y)); vec3 normal = normalize((viewMatrix * vec4(wn, 0.)).xyz); vec3 nonPerturbedNormal = normal;`)
+        vec3 wn = normalize(vec3(-gr.x, 1., -gr.y)); vec3 normal = normalize((viewMatrix * vec4(wn, 0.)).xyz); gFlat = normalize((viewMatrix * vec4(normalize(vec3(-vG.x, 1., -vG.y)), 0.)).xyz); vec3 nonPerturbedNormal = normal;`)
       .replace('#include <normal_fragment_maps>', '')
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-        reflectedLight.directDiffuse *= gShade / (1. + .42 * reflectedLight.directDiffuse.r); reflectedLight.directSpecular *= gShade * mix(.35, 1., gIce); reflectedLight.indirectDiffuse *= gAO; reflectedLight.indirectSpecular *= gAO * mix(.5, 1., gIce);
+        reflectedLight.directDiffuse *= mix(vec3(.46, .50, .56), vec3(1.), gShade) / (1. + .42 * reflectedLight.directDiffuse.r); reflectedLight.directSpecular *= gShade * mix(.35, 1., gIce); reflectedLight.indirectDiffuse *= gAO; reflectedLight.indirectSpecular *= gAO * mix(.5, 1., gIce);
         vec3 vd = normalize(cameraPosition - vW); reflectedLight.directDiffuse += diffuseColor.rgb * vec3(.5, .7, 1.) * .012 * gShade * pow(max(dot(-vd, SUN), 0.), 3.) * (1. - gIce);      // light coming through the crests
         if (dist < 13. && uFine > 0.) { vec2 c = floor(P * 260.); vec3 r = fract(sin(vec3(dot(c, vec2(127.1, 311.7)), dot(c, vec2(269.5, 183.3)), dot(c, vec2(419.2, 371.9)))) * 43758.5453); vec3 rn = normalize(wn + (r - .5) * 1.5); reflectedLight.directSpecular += vec3(3.) * min(reflectedLight.directDiffuse.g * 1.4, 1.) * smoothstep(.9982, .9998, dot(normalize(vd + SUN), rn)) * smoothstep(.02, .12, reflectedLight.directDiffuse.r) * smoothstep(10., 3., dist) * (1. - gIce); }`)
+      .replace('#include <lights_physical_pars_fragment>', THREE.ShaderChunk.lights_physical_pars_fragment.replace('vec3 irradiance = dotNL * directLight.color;', 'vec3 irradiance = dotNL * directLight.color; reflectedLight.directDiffuse += saturate(dot(gFlat, directLight.direction)) * .58 * pow(1. - smoothstep(0., .9, dotNL / max(.02, saturate(dot(gFlat, directLight.direction)))), 1.5) * (gAO * 1.3 - .3) * directLight.color * RECIPROCAL_PI * vec3(.80, .85, .93) * (1. - gIce);'))
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += gHot;')
       .replace('#include <opaque_fragment>', `vec2 sw = vec2(dot(P, vec2(.5, .866)), dot(P, vec2(-.866, .5))); float sk = texture2D(uNoise, sw * vec2(.018, .11) - vec2(uT * .075, 0.)).r * texture2D(uNoise, sw * vec2(.05, .30) - vec2(uT * .16, .3)).g;       // powder skimming over the surface
         outgoingLight = mix(outgoingLight, skyCol(normalize(vRay * vec3(1., 0., 1.) + vec3(0., .02, 0.))) * .8 + reflectedLight.directDiffuse * .35 + .003, smoothstep(.27, .46, sk) * .42 * smoothstep(3., 22., dist));\n#include <opaque_fragment>`);
@@ -115,7 +117,7 @@ export function solid(kind, color = [1, 1, 1], {rust = .5, snow = .55, frost = .
         vec3 N0 = normalize(vN) * (gl_FrontFacing ? 1. : -1.), c = diffuseColor.rgb; float s = uK.w; gR = roughness; gM = metalness;
         #if KIND == 1
           vec4 a = tri(vW * .055, N0), b = tri(vW * vec3(.35, .05, .35), N0), f = tri(vW * .33, N0); float milk = smoothstep(.40, .66, a.r), band = texture2D(uNoise, vec2(vW.x + vW.z, vW.y * 9.) * .012 + a.g * .05).r;
-          c = mix(vec3(.035, .20, .30), vec3(.26, .53, .66), smoothstep(.25, .85, vCav)); c = mix(c, vec3(.50, .68, .78), milk * .5); c = mix(c, vec3(.72, .82, .88), smoothstep(.05, .0, a.a) * .35); c = mix(c, vec3(.05, .055, .065), smoothstep(.60, .68, band) * .65); gR = mix(.18, .55, milk); gB = (vec3(a.r, b.g, b.r) - .5) * 1.5 + (f.rgg - .5) * vec3(.7, .5, -.7);
+          c = mix(vec3(.075, .125, .175), vec3(.27, .38, .47), smoothstep(.25, .85, vCav)); c = mix(c, vec3(.46, .55, .63), milk * .45); c = mix(c, vec3(.72, .82, .88), smoothstep(.05, .0, a.a) * .35); c = mix(c, vec3(.05, .055, .065), smoothstep(.56, .74, band) * .28); gR = mix(.42, .62, milk); gB = (vec3(a.r, b.g, b.r) - .5) * .9 + (f.rgg - .5) * vec3(.35, .25, -.35);
           float sn = smoothstep(.42, .66, N0.y * 1.1 + (a.g - .5) * .8 + (f.r - .5) * .5); c = mix(c, vec3(.86, .89, .93), sn); gR = mix(gR, .8, sn);
         #elif KIND == 2 || KIND == 3
           float k = KIND == 3 ? .0016 : .16; vec4 a = tri(vW * k, N0), f = tri(vW * k * 6., N0); float la = texture2D(uNoise, vec2((vW.x + vW.z) * k * .1, vW.y * k * 2.6 + a.r * .1)).g;
@@ -139,3 +141,6 @@ export function solid(kind, color = [1, 1, 1], {rust = .5, snow = .55, frost = .
     if (kind == 5) sh.fragmentShader = sh.fragmentShader.replaceAll('uK.w', 'abs(uK.w)'); };
   if (kind == 5 && scale < 0) m.customProgramCacheKey = () => 'solidfin'; return m;
 }
+
+// any plain material gets the sky's own values too, so that its fog has a texture to read
+THREE.Material.prototype.onBeforeCompile = sh => { for (const k in U) if (!(k in sh.uniforms)) sh.uniforms[k] = U[k] };
