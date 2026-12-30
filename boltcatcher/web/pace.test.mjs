@@ -1,0 +1,6 @@
+// node pace.test.mjs: plays computers of different strength against the speed controller
+import assert from 'node:assert'; import {GEARS, makePace} from './pace.js';
+const cost = GEARS.map(g => g.pr ** 2 * (g.level === 2 ? 1.9 : g.level ? 1.15 : .6) + .25 / g.sun + .12);
+const play = (power, {cap = 60, start = 3, secs = 40} = {}) => { const p = makePace(start), v = 1000 / cap; let t = 0, changes = 0, fast = null, slowT = 0; while (t < secs * 1000) { const work = cost[p.gear] / power, ms = Math.max(v, Math.ceil(work / 2.1) * 2.1); if (p.tick(ms)) changes++; t += ms; if (ms <= 21 && fast === null) fast = t; if (ms > 21 && t > 10000) slowT += ms } return {gear: p.gear, fps: Math.round(1000 / Math.max(v, cost[p.gear] / power)), changes, fast, slowT} };
+for (const [name, power, o] of [['strong', 1, {}], ['good laptop', .2, {}], ['plain laptop', .06, {}], ['weak laptop', .03, {}], ['120 Hz screen', .2, {cap: 120}], ['30 Hz saver mode', .5, {cap: 30}], ['saved gear too high', .06, {start: 0}]]) { const r = play(power, o); console.log(name.padEnd(20), JSON.stringify(r)); assert(r.changes < 14, name); if (o.cap === 30) assert(r.gear <= 3); else { assert(r.fps >= 48, name); assert(r.fast < 6000, name); assert(r.slowT < 6000, name) } }
+const p = makePace(3); for (let i = 0; i < 200; i++) p.tick(900); assert.equal(p.gear, 3); console.log('pace ok');
