@@ -249,10 +249,10 @@ def hide(name, color, worn, rough=.66):
     c = s.mix(s.ramp(s.attr('cav'), .05, .5, 0, .92), c, mix(color, (0, 0, 0), .9)); c = s.mix(s.M('MULTIPLY', crk, .22), c, mix(color, (0, 0, 0), .8)); c = s.mix(s.attr('st'), c, (.36, .32, .24)); r = s.M('ADD', rough, s.M('MULTIPLY', s.M('SUBTRACT', med, .5), .45)); r = s.M('ADD', r, s.M('MULTIPLY', w, .10)); c, r, mt, f = s.frost(c, r, 0., .12, s.noise(3.4, 8)); s.put(s.b.inputs['Base Color'], c); s.put(s.b.inputs['Roughness'], r); s.b.inputs['Specular IOR Level'].default_value = .30
     h = s.M('ADD', s.M('MULTIPLY', g, -.7), s.M('MULTIPLY', s.noise(9, 6), 1.6)); h = s.M('SUBTRACT', h, s.M('MULTIPLY', crk, .22)); h = s.M('ADD', h, s.M('MULTIPLY', s.attr('st'), 1.5)); s.put(s.b.inputs['Normal'], s.bump(h, .65, .018)); return s.m
 
-def driftmat():
+def driftmat(soft=False):
     """Settled snow whose rim breaks up into grains of frost instead of ending in an edge."""
-    m = snowmat('DriftSnow'); s = Sh.__new__(Sh); s.m = m; s.n, s.l = m.node_tree.nodes, m.node_tree.links; s.b = s.n['Principled BSDF']; s.tc = s.n.new('ShaderNodeTexCoord').outputs['Object']
-    t = s.attr('thick'); g = s.M('ADD', s.M('MULTIPLY', s.noise(42, 4, rough=.7), .75), s.M('MULTIPLY', s.noise(9, 4), .35)); s.put(s.b.inputs['Alpha'], s.ramp(s.M('SUBTRACT', s.M('MULTIPLY', t, 16.), g), -.36, -.22)); return m
+    m = snowmat('DriftSnow' if not soft else 'PowderSnow'); s = Sh.__new__(Sh); s.m = m; s.n, s.l = m.node_tree.nodes, m.node_tree.links; s.b = s.n['Principled BSDF']; s.tc = s.n.new('ShaderNodeTexCoord').outputs['Object']
+    t = s.attr('thick'); g = s.M('ADD', s.M('MULTIPLY', s.noise(42, 4, rough=.7), .75), s.M('MULTIPLY', s.noise(9, 4), .35)); s.put(s.b.inputs['Alpha'], s.ramp(s.M('SUBTRACT', s.M('MULTIPLY', t, 16.), g), -.36, -.22)) if not soft else s.put(s.b.inputs['Alpha'], s.ramp(s.M('ADD', s.M('SUBTRACT', s.M('MULTIPLY', t, 11.), s.M('MULTIPLY', s.noise(60, 4, rough=.75), 1.5)), .05), -.62, .55)); return m
 
 def slitmat():
     s = Sh('SlitAmber'); x = s.n.new('ShaderNodeSeparateXYZ'); s.l.new(s.tc, x.inputs[0]); z = x.outputs[2]; g = s.M('MULTIPLY', s.ramp(z, -.55, .05), s.ramp(z, .75, .2)); s.b.inputs['Base Color'].default_value = (.02, .006, .001, 1)
@@ -384,8 +384,8 @@ def bend(a, c, la, lb, pole):
     x = unit(d); t = (la * la + D * D - lb * lb) / (2 * D); h = math.sqrt(max(la * la - t * t, 0)); y = unit(pole - x * (pole @ x)); return a + x * t + y * h
 
 POSES = {   # chest yaw/lean, hip yaw/tilt, head yaw/pitch/roll, gun butt (chest space) + direction (yaw, pitch, roll), ankles and foot yaw
-    'ready': dict(hip=(-.20, -.50, 9.57), yaw=-27, lean=8, roll=5, pel=-16, tilt=-9, head=(-29, 3, 0), hoff=(0, 0, 0), butt=(1.66, -1.36, 14.05), gun=(17, -40, 10), foot=(((1.72, 1.45, .95), 30), ((-.70, -1.42, .95), -42)), elbow=((-.2, 1, -.8), (-.75, -1, -.35))),
-    'aim': dict(hip=(0, 0, 9.38), yaw=-28, lean=14, pel=-26, tilt=0, head=(-13, 19, 18), butt=(1.52, -1.58, 15.44), shrug=.32, gun=(0, 0, 0), eye=(-1.68, -.05, .847), foot=(((2.35, 1.0, .95), 4), ((-2.05, -1.55, .95), -48)), elbow=((.1, .75, -1), (-.3, -1, -.55))),
+    'ready': dict(hip=(-.20, -.50, 9.47), yaw=-27, lean=13, roll=7, pel=-16, tilt=-18.5, fist=16, head=(-29, 3, 0), hoff=(0, 0, 0), butt=(1.60, -1.36, 14.12), gun=(21, -35, -8), foot=(((2.25, 1.80, .95), 30), ((-.70, -1.42, .95), -42)), elbow=((-.35, 1.2, -.7), (-.75, -1, -.35))),
+    'aim': dict(hip=(0, 0, 9.38), yaw=-42, lean=10, roll=-4, pel=-30, tilt=0, head=(-17, 20, 17), butt=(.88, -1.68, 15.28), shrug=.38, fist=8, gun=(0, 0, 0), eye=(-.98, -.05, .847), foot=(((2.35, 1.0, .95), 4), ((-2.05, -1.55, .95), -48)), elbow=((.1, .75, -1), (-.35, -1, -.62))),
 }
 LENS = np.array((1.50, -.72, .20))   # where the right-hand sensor looks from, in helmet space
 LA, LF, LT, LS = 3.0, 2.75, 4.45, 4.25   # upper arm, forearm, thigh, shin
@@ -395,7 +395,7 @@ def build(pose='ready', gun=True, HEAT=0, fire=0, hair=1.0, **place):
     # ---- palette ----
     SLATE = paint('SlatePaint', (.050, .062, .074), .50); RUST = paint('RustRed', (.215, .034, .016), .52, chip=1.15); IRON = paint('OldIron', (.075, .072, .070), .42, metallic=.85, base=(.42, .40, .38), frost=.12)
     BRASS = paint('SoldierBrass', (.36, .22, .075), .38, metallic=.9, base=(.75, .55, .26), frost=.05); RUBBER = paint('Rubber', (.018, .018, .019), .62, chip=0, frost=.22); BONE = paint('BonePaint', (.52, .49, .42), .6, chip=1.3, frost=.1)
-    PARKA = canvas('ParkaCloth', (.088, .092, .091), (.215, .215, .205)); LINING = fabric('Lining', (.030, .031, .032), (.06, .06, .06), frost=.0); GLOVE = hide('GloveLeather', (.036, .027, .022), (.235, .185, .140)); PALM = hide('PalmSuede', (.030, .033, .036), (.17, .17, .165), .74); DRIFT = driftmat(); PANTS = fabric('SnowPants', (.060, .057, .052), (.16, .15, .135)); CANVAS = fabric('Canvas', (.135, .105, .070), (.30, .25, .18), 80); WEB = fabric('Webbing', (.062, .055, .042), (.20, .17, .125), 46, sheen=.1)
+    PARKA = canvas('ParkaCloth', (.088, .092, .091), (.215, .215, .205)); LINING = fabric('Lining', (.030, .031, .032), (.06, .06, .06), frost=.0); GLOVE = hide('GloveLeather', (.036, .027, .022), (.235, .185, .140)); PAD = hide('PadLeather', (.027, .021, .018), (.150, .118, .092), .72); PALM = hide('PalmSuede', (.030, .033, .036), (.17, .17, .165), .74); DRIFT = driftmat(); POWDER = driftmat(True); PANTS = fabric('SnowPants', (.060, .057, .052), (.16, .15, .135)); CANVAS = fabric('Canvas', (.135, .105, .070), (.30, .25, .18), 80); WEB = fabric('Webbing', (.062, .055, .042), (.20, .17, .125), 46, sheen=.1)
     LEATH = paint('OldLeather', (.060, .030, .017), .55, chip=.9, base=(.20, .12, .07), primer=(.11, .06, .035), frost=.15); LEATH.node_tree.nodes['Principled BSDF'].inputs['Metallic'].default_value = 0
     for l in list(LEATH.node_tree.links):
         if l.to_socket.name == 'Metallic': LEATH.node_tree.links.remove(l)
@@ -404,6 +404,14 @@ def build(pose='ready', gun=True, HEAT=0, fire=0, hair=1.0, **place):
     AMBER = slitmat(); CLEAR = metal('ClearLens', (.75, .85, .95), .02, wearamt=0, metallic=0); CB = CLEAR.node_tree.nodes['Principled BSDF'].inputs; CB['Transmission Weight'].default_value = 1; CB['Coat Weight'].default_value = 1; CB['Coat Tint'].default_value = (.6, .7, 1, 1); CB['Thin Film Thickness'].default_value = 380; CB['Thin Film IOR'].default_value = 1.8; HEATG = glow('HeaterGlow', (1, .22, .03), 3.4); LED = glow('PackLight', (1, .16, .03), 9); SNOW = snowmat(); ICE = metal('IcicleIce', (.75, .86, .95), .12, wearamt=0, metallic=0); ICE.node_tree.nodes['Principled BSDF'].inputs['Transmission Weight'].default_value = .85
     FUR = furmat('RuffFur', (.050, .036, .026), (.34, .27, .20)); MAT['furcard'] = fabric('FurCard', (.10, .075, .055), (.34, .27, .20))
 
+    def dull(m, salt):   # dry worn boot surface: matt, salt tide marks round the ankle, scuffed toe
+        k_ = Sh.__new__(Sh); k_.m = m; k_.n, k_.l = m.node_tree.nodes, m.node_tree.links; k_.b = k_.n['Principled BSDF']; k_.tc = k_.n.new('ShaderNodeTexCoord').outputs['Object']; src_ = k_.b.inputs['Base Color'].links[0].from_socket
+        for l in list(m.node_tree.links):
+            if l.to_socket.name == 'Metallic' and l.to_node == k_.b: m.node_tree.links.remove(l)
+        k_.b.inputs['Metallic'].default_value = 0; h_ = k_.M('ADD', k_.wz(), k_.M('MULTIPLY', k_.M('SUBTRACT', k_.noise(2.2, 6, rough=.65), .5), .9)); tide = k_.M('MAXIMUM', k_.M('MULTIPLY', k_.ramp(k_.M('ABSOLUTE', k_.M('SUBTRACT', h_, 1.18)), .075, .0), .75), k_.M('MULTIPLY', k_.ramp(h_, 1.18, .70), .34)); tide = k_.M('MULTIPLY', tide, k_.ramp(k_.noise(11, 6, rough=.7), .36, .62, .15, 1.))
+        x_ = k_.n.new('ShaderNodeSeparateXYZ'); k_.l.new(k_.tc, x_.inputs[0]); sc = k_.M('MULTIPLY', k_.ramp(x_.outputs[0], 1.15, 1.85), k_.ramp(k_.M('MAXIMUM', k_.noise(5, 7, (1, 3.5, 1.2), .72), k_.noise(13, 5, (3, 1, 1), .7)), .54, .66))
+        c = k_.mix(k_.M('MULTIPLY', sc, .70), src_, (.21, .165, .125)); c = k_.mix(k_.M('MULTIPLY', tide, salt), c, (.46, .45, .42)); k_.put(k_.b.inputs['Base Color'], c); k_.put(k_.b.inputs['Roughness'], k_.ramp(k_.noise(4, 6), .3, .7, .62, .80)); k_.b.inputs['Specular IOR Level'].default_value = .3; return m
+    BOOT = dull(paint('BootLeather', (.058, .031, .019), .7, chip=.7, base=(.20, .12, .07), primer=(.11, .06, .035), frost=.12), .85); BOOTR = dull(paint('BootRubber', (.022, .021, .021), .72, chip=0, frost=.14), .7)
     STEELS = IRON; FLAG = fabric('FlagCloth', (.16, .032, .020), (.30, .10, .065), 85, frost=.22); k_ = Sh.__new__(Sh); k_.m = FLAG; k_.n, k_.l = FLAG.node_tree.nodes, FLAG.node_tree.links; k_.b = k_.n['Principled BSDF']; k_.tc = k_.n.new('ShaderNodeTexCoord').outputs['Object']
     src_ = k_.b.inputs['Base Color'].links[0].from_socket; k_.put(k_.b.inputs['Base Color'], k_.mix(k_.M('MULTIPLY', k_.ramp(k_.attr('sym'), .35, .65), k_.ramp(k_.noise(5.5, 7, rough=.7), .36, .58, .12, .72)), src_, (.44, .39, .30)))   # faded paint, rubbed away in patches
     # ---- skeleton ----
@@ -415,8 +423,8 @@ def build(pose='ready', gun=True, HEAT=0, fire=0, hair=1.0, **place):
     if 'eye' in q_: t_ = gunr.W(V3(*q_['eye'])) - RH @ LENS; print('  neck stretch', np.round(t_ - ht, 2)); ht = t_
     head = Rig('Helmet', RH, ht, root)
     SH, EL, WR, HP, KN, AN = {}, {}, {}, {}, {}, {}
-    for s, k, wl in (('L', 1, (1.58, .50, -.50)), ('R', -1, (-1.66, -.36, -.52))):
-        SH[s] = torso.W(V3(0, 1.88 * k, 14.7) + (V3(.18, .05, q_.get('shrug', 0)) if k < 0 and 'shrug' in q_ else 0)); WR[s] = gunr.W(V3(*wl)); EL[s] = bend(SH[s], WR[s], LA, LF, V3(*q_['elbow'][0 if k > 0 else 1]))
+    for s, k, wl in (('L', 1, (1.58, .50, -.50)), ('R', -1, (-1.62, -.50, -.56))):
+        SH[s] = torso.W(V3(0, 1.88 * k, 14.7) + (V3(-.10, 0, q_.get('shrug', 0)) if k < 0 and 'shrug' in q_ else 0)); WR[s] = gunr.W(V3(*wl)); EL[s] = bend(SH[s], WR[s], LA, LF, V3(*q_['elbow'][0 if k > 0 else 1]))
         (a, fy) = q_['foot'][0 if k > 0 else 1]; AN[s] = V3(*a); HP[s] = pel.W(V3(0, .92 * k, 9.75)); KN[s] = bend(HP[s], AN[s], LT, LS, rotz(fy) @ V3(1, .05 * k, 0))
 
     print('  knee bend L/R', [round(180 - math.degrees(math.acos(np.clip(unit(HP[s] - KN[s]) @ unit(AN[s] - KN[s]), -1, 1)))) for s in 'LR'], 'hip drop', round(HP['R'][2] - HP['L'][2], 2))
@@ -444,7 +452,8 @@ def build(pose='ready', gun=True, HEAT=0, fire=0, hair=1.0, **place):
     for o in list(kit.scene.objects):
         if o.name.startswith('SightBore'): o.hide_render = o.hide_viewport = True; o.display_type = 'WIRE'   # drilling tool left over from the sight: never shown
     hands(locals()); furs(locals())
-    c = torso.W(V3(0, 0, 14)); settle(root, ('Pauldron', 'Parka', 'HelmetShell', 'CrownBand', 'SensorMount', 'Bedroll', 'Breastplate', 'HeaterBox', 'Breather', 'PortRing', 'Oxygen', 'Pack', 'Pouch'), c - V3(3.6, 4.4, 5.5), c + V3(3.8, 4.4, 5), mat=DRIFT, block=('Sleeve', 'Glove', 'Cuff', 'Forearm', 'Elbow'))
+    c = torso.W(V3(0, 0, 14)); settle(root, ('Parka', 'HelmetShell', 'CrownBand', 'SensorMount', 'Bedroll', 'Breastplate', 'HeaterBox', 'Breather', 'PortRing', 'Oxygen', 'Pack', 'Pouch'), c - V3(3.6, 4.4, 5.5), c + V3(3.8, 4.4, 5), mat=DRIFT, block=('Sleeve', 'Glove', 'Cuff', 'Forearm', 'Elbow', 'Pauldron'))
+    settle(root, ('Pauldron',), c - V3(3.6, 4.4, 5.5), c + V3(3.8, 4.4, 5), .10, seed=2, mat=POWDER, cover=.10, soft=1, block=('Helmet', 'Hose', 'Pack'))
     for s in 'LR': c = AN[s] + V3(.5, 0, 0); settle(root, ('BootUpper', 'ToeCap', 'BootStrap'), c - V3(2, 2, 1), c + V3(2.2, 2, 1.3), .055, h=.024, seed=9, mat=DRIFT, cover=.12, block=('Shin', 'Trouser'))
     for s in 'LR': c = KN[s]; settle(root, ('Knee', 'Trouser', 'Parka', 'TornCloth', 'Pouch'), c - V3(1.7, 1.7, 1.2), c + V3(1.7, 1.7, 1.3), .09, seed=4, mat=DRIFT)
     root['slit'] = [*head.W(V3(1.62, .25, .10))]
@@ -541,7 +550,7 @@ def near(*pairs):
 def clothes(d):
     e = NS(d); T = e.torso; Pl = e.pel; kit.parent = e.root; ZB = 10.55
     def at(p):   # angle round the body, height, sideways distance
-        q = T.L(p); g = Pl.L(p); lowr = q[:, 2] < ZB; x = np.where(lowr, g[:, 0], q[:, 0]); y = np.where(lowr, g[:, 1], q[:, 1]); return np.arctan2(y, x), q[:, 2], x, y
+        q = T.L(p); g = Pl.L(p); w_ = ss(q[:, 2], 10.7, 12.6); z_ = g[:, 2] * (1 - w_) + q[:, 2] * w_; lowr = z_ < ZB; x = np.where(lowr, g[:, 0], q[:, 0]); y = np.where(lowr, g[:, 1], q[:, 1]); return np.arctan2(y, x), z_, x, y
     ac = lambda z: np.interp(z, [6, 8.4, 9.6, 10.5, 12.4, 15], [-.60, -.57, -.44, -.17, .78, 1.05])   # the wrap closes on a diagonal, left shoulder to right hip
     hemz = lambda p, a: 6.0 + .14 * vnoise(np.stack([np.cos(a), np.sin(a), 0 * a], 1), 1.4, 3) + 1.62 * ss(a, -.61, -.55) * ss(a, 3.0, 1.2)   # the outer flap is cut short on the left
     def panel(p, a, z): return np.maximum(np.maximum((ac(z) + .40 - a) * 1.9, (a - 2.15) * 1.9), np.maximum(.46 - p[:, 2] + hemz(p, a), z - 12.1))   # quilted hip guard
@@ -549,6 +558,9 @@ def clothes(d):
     def seam(p):
         a, z, x, y = at(p); pn_ = panel(p, a, z); up = z > ZB; back = (np.abs(a - .0) > .85) & (pn_ > .1) & (np.abs(a) > .85) & up & (z < 14.05) & (z > 11.15); qx = a * 1.9 / .62; far = 9 + 0 * a
         return near((np.where(x > -.4, (a - ac(z)) * 1.75 - .09, far), z), (pn_ + .10, a * 1.9 + z), (np.where(pn_ > .1, (np.abs(a) - 1.78) * 1.9, far), z), (np.where(back, (np.abs((qx + .5) % 1 - .5)) * .62, far), z), (np.where(up & (np.abs(a) > .7), z - 14.10, far), a * 1.9), (p[:, 2] - hemz(p, a) - .27, a * 1.9), (np.where(~up & (np.abs(a) > 2.6), (np.pi - np.abs(a)) * 1.9, far), z))
+    def press(p, x):   # cloth gives way under the butt pad and swells up round it
+        if 'eye' not in e.q_: return x
+        b = box(e.gunr.L(p), V3(-2.80, 0, -.005), (.15, .10, .31), None, .05); return smax(x, .012 - b, .10) - .075 * np.exp(-((b - .15) / .085) ** 2) * (np.abs(x) < .5)
     def coat(p):
         d0 = e.fTorso(p); near_ = np.abs(d0) < 1.7; out = d0.copy(); p = p[near_]
         if not len(p): return out
@@ -559,7 +571,7 @@ def clothes(d):
         up = z > ZB; bl = np.exp(-((z - 11.25) / .50) ** 2) * up; d_ = d_ - bl * (.13 + .10 * flat * (ridge(5 * a / (2 * np.pi) + .55 * (z - 11) + .3 * vnoise(c, 2, 9)) - .6))
         back = ss(np.abs(a), .80, .95) * ss(pn, .02, .1) * ss(z, 11.35, 11.7) * ss(z, 14.10, 14.02); d_ = d_ - back * .085 * (ridge(a * 1.9 / .62) - .55)
         d_ = d_ - .125 * ss(a - ac(z), 0, .035) * ss(a, 2.9, 1.9); d_ = d_ - ss(-pn, 0, .05) * (.060 + .085 * ss(-pn, .06, .20) * (np.minimum(*[np.sqrt(np.clip(w_ / .235, 0, 1)) for w_ in dia(a, z)]) - .35)); hk = p[:, 2] - hemz(p, a); d_ = d_ - .055 * ss(hk, .29, .25)
-        sd, _ = seam(p); d_ = d_ + .030 * np.exp(-(sd / .034) ** 2) - .012 * fbm(p, 1.9, 3, 4); out[near_] = d_; return out
+        sd, _ = seam(p); d_ = d_ + .030 * np.exp(-(sd / .034) ** 2) - .012 * fbm(p, 1.9, 3, 4); out[near_] = press(p, d_); return out
     def keep(p):
         q = T.L(p); a, z, x, y = at(p); k = np.minimum(p[:, 2] - hemz(p, a), 15.62 - q[:, 2])
         for s in 'LR': u = unit(e.EL[s] - e.SH[s]); w_ = p - e.SH[s]; t_ = w_ @ u; k = np.minimum(k, .42 - t_ + 9 * ss(np.linalg.norm(w_ - np.outer(t_, u), axis=1), .84, 1.15))
@@ -583,7 +595,7 @@ def clothes(d):
             win = ss(t, .35, 1.0) * ss(t, LA + .15, LA - .7); mk = .4 + .6 * ss(vnoise(p, .55, 31 + sg), -.25, .30); d_ = d_ - win * (1 - inn * .5) * mk * .125 * (ridge(a * 3 / (2 * np.pi) + .34 * sg * t + .5 * w1) - .62)   # long pulls, shoulder to elbow
             fo = ss(t, LA + .35, LA + .9) * ss(t, LA + LF - .5, LA + LF - 1.1); d_ = d_ - fo * .075 * (ridge(a / np.pi + .85 * (t - LA) * sg + w1) - .6)   # one lazy spiral down the forearm
             cu = np.exp(-((t - (LA + LF - .75)) / .30) ** 2); d_ = d_ - cu * .10 * (ridge((t) / .30 + .25 * np.cos(a + 1) + w1) - .55)
-            sd, _ = sseam(p); d_ = d_ + .026 * np.exp(-(sd / .034) ** 2) - .012 * ss(np.abs(a), 1.0, .95) * (np.hypot(a / .95, (t - LA) / .85) < 1) - .010 * fbm(p, 2.0, 3, 8); out[m_] = d_; return out
+            sd, _ = sseam(p); d_ = d_ + .026 * np.exp(-(sd / .034) ** 2) - .012 * ss(np.abs(a), 1.0, .95) * (np.hypot(a / .95, (t - LA) / .85) < 1) - .010 * fbm(p, 2.0, 3, 8); out[m_] = press(p, d_); return out
         def suv(p, pol=pol, sseam=sseam): t, a = pol(p); sd, al = sseam(p); return {'cu': a * .72, 'cv': t, 'sd': sd, 'al': al}
         objs.append(cloth('Sleeve' + s, slv, p3.min(0) - 1.3, p3.max(0) + 1.3, .050, lambda p, A=A: np.minimum(A(p) + .22, LA + LF - .12 - A(p)), none, none, e.PARKA, .12, frames=0, thick=.07, sub=0, extra=tuck(lambda p, f=f: f(p) + .02), uv=suv, curve=22)); T.sleeve[s] = (objs[-1], slv)
         f = e.fLeg(s); p3 = np.stack([e.HP[s], e.KN[s], e.AN[s]]); Bp = lambda p, s=s: e.along(p, e.HP[s], e.KN[s], e.AN[s])
@@ -597,17 +609,22 @@ def clothes(d):
         sculpt('ToggleTab', lambda q: smax(box(q, Z3, (.035, .34, .095), None, .03), -(np.hypot(q[:, 1] - .22, q[:, 2]) - .03), .02) - .012 * np.exp(-((np.abs(q[:, 1]) - .27) / .03) ** 2), V3(-.15, -.45, -.2), V3(.2, .45, .2), .022, e.LEATH); tube('TogglePeg', (.06, -.21, -.14), (.06, -.21, .14), .042, e.BRASS, 14, bevel=.012)
     kit.parent = e.root
     # torn field cloth hung from the belt
-    f2 = lambda p: np.maximum(T.coat(p), e.fTorso(p) - .16) - .11; an = lambda p: np.arctan2(e.pel.L(p)[:, 1], e.pel.L(p)[:, 0])
+    an = lambda p: np.arctan2(Pl.L(p)[:, 1], Pl.L(p)[:, 0]); pz = lambda p: Pl.L(p)[:, 2]
+    def f2(p):   # flat strips that lie on the coat and lift a little toward the ends
+        a = an(p); w_ = np.stack([a * 2.6, p[:, 2] * .22, 0 * a], 1); lift = ss(p[:, 2], 9.6, 6.2) * (.13 + .16 * vnoise(w_, 1., 51)); return smin(T.coat(p), e.fTorso(p) - .22, .35) - .09 - lift - .035 * np.sin(p[:, 2] * 2.1 + 5 * a) * ss(p[:, 2], 9.8, 8.6) - .075 * (ridge(a * 2.7 + .10 * p[:, 2] + .35 * vnoise(p, .5, 52)) - .6) * ss(pz(p), 10.5, 9.4)
     def kt(p):
-        a = an(p); rag = 5.6 + .9 * np.abs(vnoise(np.stack([a * 2.2, a * 0, a * 0], 1), 1.6, 9)) + .5 * (vnoise(np.stack([a * 9, a * 0, a * 0], 1), 1., 8) > .25) + .25 * vnoise(p, 3.5, 2)
-        rip = np.abs(vnoise(np.stack([a * 5.2 + .25 * vnoise(p, 1.2, 14), a * 0, p[:, 2] * .10], 1), 1., 41)) * .9 - .10 * ss(p[:, 2], 9.2, 7.2) + .035 + .5 * ss(p[:, 2], 8.4, 9.4)   # long rips running up from the hem
-        k = np.minimum(np.minimum(a + 1.80, -.74 - a) * 1.5 + .12 * vnoise(p, 2.5, 6), np.minimum(p[:, 2] - rag, 10.45 - p[:, 2])); return np.minimum(k, np.maximum(vnoise(p, 1.9, 12) * -1 + .74, (p[:, 2] - 8.3)) * .5 if 0 else np.minimum(np.maximum(vnoise(p, 1.9, 12) * -1 + .80, (p[:, 2] - 8.3)) * .5, rip))
-    objs2 = [cloth('TornCloth', f2, (-3, -4.2, 5.6), (3.2, 1.5, 11), .085, kt, lambda p: 0 * p[:, 0], lambda p: (p[:, 2] > 10.2) * 1., e.TORN, .30, grow=.12, frames=34, gravity=1.4, thick=.03, stiff=(14, .15), wind=(-.6, -1, .0, 45))]
+        a = an(p); c = np.stack([a * 5.5, 0 * a, 0 * a], 1); rag = 6.0 + 2.3 * np.abs(vnoise(c, .8, 9)) + .22 * vnoise(np.stack([a * 40, 0 * a, 0 * a], 1), 1., 8)
+        cut = np.minimum.reduce([np.abs(a - c0 - .035 * np.sin(p[:, 2] * 1.7 + c0 * 9)) * 1.9 - (.020 + w0 * ss(p[:, 2], z0, 6.3)) + 3 * ss(p[:, 2], z0 - .05, z0 + .12) for c0, z0, w0 in ((-1.56, 9.5, .13), (-1.33, 8.5, .07), (-1.17, 9.8, .16), (-.97, 9.1, .10))])
+        return np.minimum.reduce([(a + 1.76 - .10 * ss(p[:, 2], 9.5, 6.5)) * 1.9, (-.80 - .10 * ss(p[:, 2], 9.5, 6.5) - a) * 1.9, p[:, 2] - rag, 10.36 - pz(p), cut])
+    objs2 = [cloth('TornCloth', f2, (-3, -4.2, 5.6), (3.2, 1.5, 11.6), .060, kt, none, none, e.TORN, .30, frames=0, thick=.028, sub=0, curve=20)]
+    me = objs2[0].data; v_ = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', v_); v_ = v_.reshape(-1, 3).astype(float); rim_ = v_[(kt(v_) < .03) & (v_[:, 2] < 8.6)]; rng = np.random.default_rng(6)
+    for c_ in rim_[rng.integers(0, len(rim_), 110)]:   # frayed yarn: short, hanging nearly straight
+        ln = rng.uniform(.07, .24); o_ = rng.normal(0, .10, 3) * ln * V3(1, 1, 0); wire('TornThread', [tuple(c_ + V3(0, 0, .03)), tuple(c_ + o_ - V3(0, 0, ln * .5)), tuple(c_ + o_ * 2.0 - V3(0, 0, ln))], rng.uniform(.005, .009), e.TORN)
     gear(e, bv, bc)
 
 def gear(e, bv, bc):
     T = e.torso; W = lambda *a: tuple(T.W(V3(*a))); kit.parent = e.root
-    ring = [W(1.9 * math.cos(a), 2.1 * math.sin(a), 10.55) for a in np.linspace(0, 2 * math.pi, 14, False)]
+    ring = [tuple(e.pel.W(V3(1.9 * math.cos(a), 2.1 * math.sin(a), 10.55))) for a in np.linspace(0, 2 * math.pi, 14, False)]
     strap('Belt', ring, .42, .07, e.LEATH, bc, .03, True)
     for s, k in (('L', 1), ('R', -1)):   # harness over the shoulders and down the ribs
         strap('Harness', [W(1.75, .80 * k, 14.55), W(1.2, .85 * k, 15.3), W(.3, .92 * k, 15.75), W(-.6, .9 * k, 15.6), W(-1.4, .85 * k, 14.7), W(-1.7, .8 * k, 13.8)], .34, .05, e.WEB, bc, .05)
@@ -620,21 +637,21 @@ def gear(e, bv, bc):
             strap('ArmStrap', [tuple(F.W(V3(.7 * math.cos(a), .7 * math.sin(a), z))) for a in np.linspace(0, 2 * math.pi, 12, False)], w, .035, e.WEB, sb, -.012, True, smooth=5)
             if z < 2: buckle(e, F, sf, 1.15 * k, z, w)
     # belt buckle and pouches, each sagging its own way
-    T.on(); b = V3(1.9, -.16, 10.55)
-    for _ in range(30): b[0] -= (e.fTorso(T.W(b[None]))[0] - .02) * .7
+    HB = e.pel; T.on(); hip = lambda q: HB.L(T.W(q)); tor = lambda p_: T.L(HB.W(np.asarray(p_, float)[None]))[0]; b = V3(2.6, -.16, 10.55)   # hip frame
+    for _ in range(40): b[0] -= (e.fTorso(HB.W(b[None]))[0] - .02) * .6
     # over-centre clamp: two toothed jaws bite the belt, a slanted lever locks them
     def jaws(q):
         q = q - b; y = q[:, 1] - .42 * q[:, 2]; w_ = np.stack([q[:, 0], y, q[:, 2]], 1); x = box(w_, V3(.03, 0, 0), (.05, .40, .13), None, .03)
         for k_, hh in ((-1, .33), (1, .25)): x = smin(x, box(w_, V3(.07, .31 * k_, .04 * k_), (.105, .085, hh), None, .035), .03)
         for i in range(5): x = smax(x, -box(w_, V3(.165, .31, -.16 + i * .10), (.03, .12, .014), None, .005), .01)
         return smax(x, -box(w_, V3(.10, 0, 0), (.05, .15, .06), None, .02), .02)
-    sculpt('BeltClamp', jaws, b - .65, b + .65, .026, e.IRON)
+    bc_ = tor(b); sculpt('BeltClamp', lambda q: jaws(hip(q)), bc_ - .75, bc_ + .75, .026, e.IRON)
     lv = lambda q: smax(smin(cone(q - b, V3(.21, -.42, -.13), V3(.23, .30, .10), .070, .055), ell(q - b, V3(.24, .44, .145), (.055, .13, .095)), .08), -(np.hypot(q[:, 1] - b[1] - .45, q[:, 2] - b[2] - .148) - .040), .02)
-    sculpt('ClampLever', lv, b - .7, b + .75, .022, e.BRASS); tube('ClampPin', b + V3(.10, -.42, -.13), b + V3(.31, -.42, -.13), .045, e.IRON, 12, bevel=.012)
-    for i, (a, w, h, dz, m) in enumerate([(38, .40, .50, 0, 'CANVAS'), (66, .34, .44, .03, 'LEATH'), (98, .42, .56, -.02, 'CANVAS'), (-40, .32, .42, 0, 'LEATH'), (-150, .46, .5, 0, 'CANVAS'), (150, .5, .46, 0, 'CANVAS')]):
-        R = rotz(a); c = V3(*(R @ V3(2.4, 0, 0))) + V3(0, 0, 10.28 + dz)
-        for _ in range(40): c -= (R @ V3(1, 0, 0)) * (e.fTorso(T.W(c[None]))[0] - .36) * .7
-        P = Rig('Pouch', T.R @ R @ rotx((-1) ** i * 3), T.W(c), e.root); P.on()
+    sculpt('ClampLever', lambda q: lv(hip(q)), bc_ - .8, bc_ + .85, .022, e.BRASS); tube('ClampPin', tor(b + V3(.10, -.42, -.13)), tor(b + V3(.31, -.42, -.13)), .045, e.IRON, 12, bevel=.012)
+    for i, (a, w, h, dz, m) in enumerate([(38, .40, .50, 0, 'CANVAS'), (66, .34, .44, .03, 'LEATH'), (98, .42, .56, -.02, 'CANVAS'), (-54, .32, .42, 0, 'LEATH'), (-150, .46, .5, 0, 'CANVAS'), (150, .5, .46, 0, 'CANVAS')]):
+        R = rotz(a); c = V3(*(R @ V3(2.6, 0, 0))) + V3(0, 0, 10.28 + dz)
+        for _ in range(40): c -= (R @ V3(1, 0, 0)) * (e.fTorso(HB.W(c[None]))[0] - .36) * .6
+        P = Rig('Pouch', HB.R @ R @ rotx((-1) ** i * 3), HB.W(c), e.root); P.on()
         pouch(e, w, h, n=i * 3 + 1, m=getattr(e, m))
 
 def buckle(e, R_, f, a, z, w):
@@ -734,11 +751,11 @@ def boots(d):
         def upper(q):
             x = smin(ell(q, V3(1.10, .06 * k, -.50), (1.10, .67, .46)), cone(q, V3(-.25, 0, -.35), V3(.1, 0, .2), .64, .70), .5); x = smin(x, cone(q, V3(.1, 0, .15), V3(1.15, 0, -.38), .64, .44), .4); x = smin(x, sh(q), .4); x = smax(x, -q[:, 2] - .72, .05); x = smax(x, q @ up - 1.95, .06)
             cr = np.sin((q[:, 0] * .8 - q[:, 2] * 1.1) * 11 + 2 * vnoise(q, 1.5, 3)) * np.exp(-((q[:, 0] - .75) / .5) ** 2 - ((q[:, 2] - .1) / .5) ** 2); return x - .03 * cr - .05 * fbm(q + k * 5, 1.5, 3) * ss(q[:, 2], -.6, 0)
-        sculpt('BootUpper' + s, upper, (-1.2, -1.3, -1), (2.5, 1.3, 2.4), .05, e.LEATH)
+        sculpt('BootUpper' + s, upper, (-1.2, -1.3, -1), (2.5, 1.3, 2.4), .05, e.BOOT)
         def sole(q):
             x = smax(out(q, .05), np.abs(q[:, 2] + .80) - .13, .05); lug = np.maximum(np.abs((q[:, 0] + .02) % .42 - .21) - .05, q[:, 2] + .84); x = smax(x, -np.maximum(lug, -(out(q, .05) + .18)), .02); return groove(x, q[:, 2] + .74, .015, .03)
-        sculpt('BootSole' + s, sole, (-1.2, -1.1, -1.05), (2.4, 1.1, -.5), .04, e.RUBBER)
-        sculpt('ToeCap' + s, lambda q: smax(np.abs(upper(q) - .04) - .03, np.maximum(np.where(q[:, 0] > 1.2, q[:, 2] + .22 - .0 * q[:, 0], q[:, 2] + .50), -.72 - q[:, 2]), .03), (-1.2, -1, -.95), (2.5, 1, 0), .04, e.RUBBER)
+        sculpt('BootSole' + s, sole, (-1.2, -1.1, -1.05), (2.4, 1.1, -.5), .04, e.BOOTR)
+        sculpt('ToeCap' + s, lambda q: smax(np.abs(upper(q) - .04) - .03, np.maximum(np.where(q[:, 0] > 1.2, q[:, 2] + .22 - .0 * q[:, 0], q[:, 2] + .50), -.72 - q[:, 2]), .03), (-1.2, -1, -.95), (2.5, 1, 0), .04, e.BOOTR)
         bv = bvh_of([kit.scene.objects['BootUpper' + s]]); 
         for o in kit.scene.objects:
             if o.name.startswith('BootUpper' + s): bo = o
@@ -807,29 +824,31 @@ def hands(d):
         for i in range(1, n): g = np.linalg.norm(q - P[i], axis=1); b = unit(unit(P[i] - P[i - 1]) - unit(P[i + 1] - P[i])); x = x - .013 * np.exp(-((np.linalg.norm(q - P[i] - b * r0 * .8, axis=1)) / .075) ** 2) + sum(dp_ * np.exp(-(((q - P[i]) @ unit(P[i + 1] - P[i - 1]) - of_) / .011) ** 2) for of_, dp_ in ((0, .013), (-.042, .009), (.042, .009))) * ss(g, r0 * 2.0, r0 * 1.2) * ss((q - P[i]) @ b, .09, .02)
         return x
     xf = lambda z: -.53 + .33 * (z - .06)
-    fr = [([(-.93, -.27, -.03), (-.54, -.262, .075), (-.17, -.238, .100), (.05, -.232, 0.098)], .102, .072)]
-    for i, z in enumerate((-.285, -.462, -.630)): x = xf(z); fr.append(([(x - .36, -.215, z + .06), (x - .02, -.225, z + .02), (x + .080, .035, z - .005), (x - .13, .185, z - .02)], .100 - .004 * i, .076 - .003 * i))   # wrapped round the front, clear of the metal heel
+    fr = [([(-.95, -.235, -.10), (-.58, -.205, -.020), (-.27, -.170, -.004), (.0, -.150, -.004)], .098, .070)]
+    for i, z in enumerate((-.290, -.448, -.596)): x = xf(z); fr.append(([(x - .36, -.215, z + .06), (x - .02, -.225, z + .02), (x + .080, .035, z - .005), (x - .13, .185, z - .02)], .092 - .003 * i, .071 - .003 * i))   # wrapped round the front, clear of the metal heel
     fr.append(([(-1.17, -.10, -.18), (-1.02, .165, .0), (-.80, .225, .045), (-.60, .222, .05)], .130, .082))
     fl = [([(x, .08, -.015), (x + .01, -.195, .035), (x + .015, -.262, .185), (x + .01, -.238, .300)], .106 - .004 * max(0, i - 1), .076 - .003 * max(0, i - 1)) for i, x in enumerate((2.800, 2.585, 2.370, 2.165))]
     fl.append(([(2.02, .33, -.06), (2.14, .335, .10), (2.36, .275, .205), (2.56, .240, .270)], .130, .082))
     tilt = np.stack([V3(.95, 0, -.31), V3(0, 1, 0), V3(.31, 0, .95)], 1)
     palms = {'R': lambda q: smin(box(q, V3(-1.03, -.190, -.350), (.17, .105, .295), tilt, .095), ell(q, V3(-1.10, -.04, -.30), (.14, .20, .29), tilt), .12),
              'L': lambda q: smin(box(q, V3(2.44, .15, .035), (.46, .25, .115), None, .10), ell(q, V3(2.06, .27, -.03), (.30, .22, .17)), .14)}
+    ph = e.q_.get('fist', 0); TM = tilt @ rotz(-ph) @ tilt.T; tc = V3(-.83, 0, -.36); turn = lambda a: tc + TM @ (V3(*a) - tc)   # the fist rolled back round the grip, so wood shows in front of it
+    fr[1:4] = [([tuple(turn(a)) for a in F], r0, r1) for F, r0, r1 in fr[1:4]]; back_ = lambda q: (q - tc) @ TM + tc; pr_ = palms['R']; palms['R'] = lambda q: pr_(back_(q))
     def solid(q, s):   # the parts of the gun the hand must not sink into
         if s == 'R': return np.minimum(np.minimum(cone(q * V3(.66, 1, 1), V3(-.72 * .66, 0, .02), V3(-.95 * .66, 0, -.74), .110, .122), box(q, V3(-.05, 0, .135), (1.05, .128, .105), None, .02)), box(q, V3(0, 0, .46), (1.2, .186, .23), None, .03))
         return np.minimum(cyl(q, V3(1.5, 0, .262), V3(3.4, 0, .262), .078), cyl(q, V3(1.62, 0, .5), V3(3.2, 0, .5), .225))
     for s, k in (('R', -1), ('L', 1)):
-        G.on(); w = G.L(e.WR[s][None])[0]; el = G.L(e.EL[s][None])[0]; u = unit(el - w); fs = fr if s == 'R' else fl; outd = [V3(.3, -1, 0)] * 4 + [V3(-.3, .6, .8)] if s == 'R' else [V3(0, -.8, -.6)] * 4 + [V3(0, 1, .2)]; root_ = V3(-1.18, -.17, -.36) if s == 'R' else V3(2.06, .26, -.04)
+        G.on(); w = G.L(e.WR[s][None])[0]; el = G.L(e.EL[s][None])[0]; u = unit(el - w); fs = fr if s == 'R' else fl; outd = [V3(.3, -1, 0)] + [TM @ V3(.3, -1, 0)] * 3 + [V3(-.3, .6, .8)] if s == 'R' else [V3(0, -.8, -.6)] * 4 + [V3(0, 1, .2)]; root_ = turn((-1.18, -.17, -.36)) if s == 'R' else V3(2.06, .26, -.04)
         def raw(q, s=s, fs=fs, w=w, u=u, outd=outd, root_=root_):
             x = None
             for (F, r0, r1), o_ in zip(fs, outd): c_ = chain(q, F, r0, r1, o_); x = c_ if x is None else smin(x, c_, .012)
-            pm = palms[s](q); ln = (q - V3(-1.03, -.190, -.370)) @ tilt[:, 2] if s == 'R' else q[:, 0] - 2.38; pm = pm + .014 * np.minimum(np.exp(-((np.abs(ln) - .105) / .016) ** 2), 1) - .012 * np.exp(-(ln / .06) ** 2); x = smin(pm, x, .06); x = smin(x, cone(q, root_, w, .20, .27), .16); x = smin(x, cone(q, w, w + u * .5, .27, .34), .12); return x
+            pm = palms[s](q); ln = (back_(q) - V3(-1.03, -.190, -.370)) @ tilt[:, 2] if s == 'R' else q[:, 0] - 2.38; pm = pm + .014 * np.minimum(np.exp(-((np.abs(ln) - .105) / .016) ** 2), 1) - .012 * np.exp(-(ln / .06) ** 2); x = smin(pm, x, .06); x = smin(x, cone(q, root_, w, .20, .27), .16); x = smin(x, cone(q, w, w + u * .5, .27, .34), .12); return x
         def glove(q, raw=raw, s=s): return smax(raw(q) - .005 * fbm(q, 4, 2, 5), .006 - solid(q, s), .02)
         P_ = np.array([p for F, *_ in fs for p in F]); lo, hi = np.minimum(P_.min(0) - .25, w - .45), np.maximum(P_.max(0) + .25, w + .45); sculpt('Glove' + s, glove, lo, hi, .0165, e.GLOVE, e=.03)
         # suede palm patch, ribbed knuckle guard, short pads on the first finger bones
-        n_ = V3(0, 1, 0) if s == 'R' else V3(0, 0, 1); kc = np.mean([V3(*F[0]) * .55 + V3(*F[1]) * .45 for F, *_ in fs[(1 if s == 'R' else 0):4]], 0); ax = tilt if s == 'R' else np.eye(3); on_ = unit(V3(.25, -1, 0)) if s == 'R' else unit(V3(0, -.45, -1))
+        n_ = V3(0, 1, 0) if s == 'R' else V3(0, 0, 1); kc = np.mean([V3(*F[0]) * .55 + V3(*F[1]) * .45 for F, *_ in fs[(1 if s == 'R' else 0):4]], 0); ax = TM @ tilt if s == 'R' else np.eye(3); on_ = TM @ unit(V3(.25, -1, 0)) if s == 'R' else unit(V3(0, -.45, -1))
         def reg_(q, kc=kc, ax=ax, s=s):
-            l = (q - kc) @ ax; a_, b_ = (l[:, 0], l[:, 2]) if s == 'R' else (l[:, 1], l[:, 0]); m_ = .27 if s == 'R' else .39; return poly(a_, b_, [(-.15, -m_), (.09, -m_), (.12, 0), (.09, m_), (-.15, m_), (-.18, 0)], .05), a_, b_
+            l = (q - kc) @ ax; a_, b_ = (l[:, 0], l[:, 2]) if s == 'R' else (l[:, 1], l[:, 0]); m_ = .27 if s == 'R' else .39; return np.maximum(np.linalg.norm(q - kc, axis=1) - (.30 if s == 'R' else .46), poly(a_, b_, [(-.15, -m_), (.09, -m_), (.12, 0), (.09, m_), (-.15, m_), (-.18, 0)], .05)), a_, b_
         def kn(q, raw=raw, kc=kc, ax=ax, on_=on_, s=s):   # a solid pad moulded onto the knuckles, so there is no gap to see into
             r, a_, b_ = reg_(q); g_ = raw(q); sp = ax[:, 2] if s == 'R' else V3(1, 0, 0); m_ = .20 if s == 'R' else .31; c_ = kc - on_ * .055; base = smin(g_, cone(q, c_ - sp * m_, c_ + sp * m_, .125, .125), .12); th = .034 * ss(-r, .0, .07) + .008
             x = smax(smax(base - th, r, .02), -.02 - (q - kc) @ on_, .02); return x + .013 * np.exp(-((r + .062) / .012) ** 2) + .010 * (np.exp(-((a_ - .02) / .012) ** 2) + np.exp(-((a_ + .06) / .012) ** 2)) * (r < -.09)
@@ -840,8 +859,8 @@ def hands(d):
         def wp(q): t_ = (q - p0) @ ax_ / ln_; x = cone(q, p0, p1, .238, .305) - .030 * (ridge(t_ * 3.0) - .4); return smax(x, np.abs(t_ - .5) * ln_ - .5 * ln_, .05)
         sculpt('WristPad' + s, wp, np.minimum(p0, p1) - .45, np.maximum(p0, p1) + .45, .018, e.PALM, e=.03)
         for (F, r0, r1), o_ in list(zip(fs, outd))[:4]:
-            a_, b_ = V3(*F[1]), V3(*F[2]); t = unit(b_ - a_); oo = unit((V3(1, -.2, 0) if s == 'R' and F is not fs[0][0] else V3(0, -1, 0))); oo = unit(oo - t * (oo @ t)); m0, m1 = a_ + (b_ - a_) * .30, a_ + (b_ - a_) * .78; mm = (m0 + m1) / 2
-            sculpt('FingerPad' + s, lambda q: smax(cone(q, m0, m1, r0 + .010, r0 + .004), .045 - (q - m0) @ oo, .02), mm - .3, mm + .3, .018, e.PALM)
+            a_, b_ = V3(*F[1]), V3(*F[2]); t = unit(b_ - a_); oo = unit((TM @ V3(1, -.2, 0) if s == 'R' and F is not fs[0][0] else V3(0, -1, 0))); oo = unit(oo - t * (oo @ t)); m0, m1 = a_ + (b_ - a_) * .30, a_ + (b_ - a_) * .78; mm = (m0 + m1) / 2
+            sculpt('FingerPad' + s, lambda q: smax(cone(q, m0, m1, r0 + .009, r0 + .003), .040 - (q - m0) @ oo, .02) + .007 * np.exp(-(((q - m0) @ oo - .062) / .009) ** 2), mm - .3, mm + .3, .0125, e.PAD, e=.03, extra=lambda v: {'st': np.exp(-(((v - m0) @ oo - .062) / .0075) ** 2) * (((v - m0) @ t % .046) < .026) * .8})
         # gauntlet cuff worn over the sleeve: rolled edge, seam, strap and buckle
         C = Rig('Cuff', np.asarray(G.R) @ frame(u), e.WR[s], e.root); C.on(); a = lambda q: np.arctan2(q[:, 2], q[:, 1])
         def cuff(q):
@@ -864,7 +883,7 @@ def furs(d):
         F = e.FT[s]; F.on(); up = unit(F.L(e.KN[s][None])[0]); R = frame(up, (1, 0, .01)); m = int(4500 * hair); a = rng.uniform(0, 2 * math.pi, m); h = rng.uniform(0, 1, m); o = (R @ np.stack([0 * a, np.cos(a), np.sin(a)])).T
         fur('BootFur' + s, up * (1.92 + .22 * h)[:, None] + o * (.86 + .08 * np.sin(h * 3.1))[:, None], o + up * (h - .55)[:, None] * 1.4, .34, e.FUR, 5, droop=.5)
 
-def settle(root, names, lo, hi, amt=.13, h=.028, seed=0, mat=None, cover=.0, block=()):
+def settle(root, names, lo, hi, amt=.13, h=.028, seed=0, mat=None, cover=.0, block=(), soft=0):
     """Snow that has come to rest: rays fall from above and pile up wherever a surface is flat enough to hold it."""
     bpy.context.view_layer.update(); inv = np.array(root.matrix_world.inverted()); V, F, k, own = [], [], 0, []
     for o in kit.scene.objects:
@@ -887,8 +906,8 @@ def settle(root, names, lo, hi, amt=.13, h=.028, seed=0, mat=None, cover=.0, blo
     M = ss(N, .70, .94) * ss(n + 9 * np.clip(lap, 0, .04), -.12 - cover, .62 - cover); ledge = np.zeros_like(Z)
     for ax_, sh_ in ((0, 1), (0, -1), (1, 1), (1, -1)): ledge = np.maximum(ledge, np.abs(np.roll(Z, sh_, ax_) - Z) > h * 2.5)
     M = M * (1 - ledge)
-    for _ in range(7):   # long thin edges, no steps
-        for ax_, sh_ in ((0, 1), (0, -1), (1, 1), (1, -1)): M = np.minimum(M, np.roll(M, sh_, ax_) + .15)
+    for _ in range(7 if not soft else 18):   # long thin edges, no steps
+        for ax_, sh_ in ((0, 1), (0, -1), (1, 1), (1, -1)): M = np.minimum(M, np.roll(M, sh_, ax_) + (.15 if not soft else .055))
     T_ = amt * M ** 1.25 * (1 + .25 * fbm(P + seed, 7, 2, 5).reshape(Z.shape))
     P[:, 2] += (T_ + .004 + np.clip(S - Z, 0, .10) * ss(T_, .01, .07)).ravel(); g = T_ > .0008; q = np.arange(len(P)).reshape(Z.shape); Q = np.stack([q[:-1, :-1], q[1:, :-1], q[1:, 1:], q[:-1, 1:]], -1); zz = np.stack([Z[:-1, :-1], Z[1:, :-1], Z[1:, 1:], Z[:-1, 1:]], -1)
     ok = (g[:-1, :-1] & g[1:, :-1] & g[1:, 1:] & g[:-1, 1:]) & (np.ptp(zz, axis=-1) < h * 2.4) & (zz.min(-1) > -50); Q = Q[ok]
