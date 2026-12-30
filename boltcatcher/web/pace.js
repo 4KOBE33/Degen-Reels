@@ -11,11 +11,11 @@ export function makePace(start = 3, now = 0) {
       ms = Math.min(ms, 1500); if (rest > 0) { rest -= ms > 100 ? 6 : 1; return false } got.push(ms); quiet += ms;
       if (got.length < 24 && !(got.length >= 3 && got.reduce((a, b) => a + b) > 600)) return false;
       const s = got.sort((a, b) => a - b); mid = s[s.length >> 1]; const rough = s[s.length * .85 | 0]; got = [];
-      if (mid > 21 && !held) {
+      if ((mid > 18.9 || rough > 27) && !held) {
         // two steps down that change nothing: the screen or the browser sets the pace, not the picture. Go back up and stay.
         if (before && mid < 40 && mid > before * .92) { if (++dull >= 2) { held = true; const up = Math.max(0, gear - dull); to(up); return true } } else dull = 0;
         before = mid; best = Math.max(best, gear + 1); quiet = 0; if (gear >= GEARS.length - 1) return false; to(Math.min(GEARS.length - 1, gear + (mid > 45 && !dull ? 2 : 1))); return true;
       }
-      if (mid <= 21) { before = 0; dull = 0; if (held && mid < 18) held = false; good = rough < 21 ? good + 1 : 0; if (quiet > 90000 && best > 0) { best--; quiet = 0 } if (good >= 6 && gear > best) { to(gear - 1); return true } } return false;
+      { before = 0; dull = 0; if (held && mid < 18) held = false; good = mid < 17.6 && rough < 19 ? good + 1 : 0; if (good >= 8 && gear > best) { to(gear - 1); return true } } return false;
     }};
 }
