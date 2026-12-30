@@ -1,0 +1,6 @@
+# Used by Netlify when no base directory is set. Serves the night version of Boltcatcher.
+# With the base directory set to boltcatcher/web, that folder's own netlify.toml is used and does the same.
+[build]
+  command = "sh boltcatcher/night/site.sh"
+  publish = "boltcatcher/web/dist"
+  ignore = "exit 1"
