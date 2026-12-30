@@ -4,7 +4,7 @@ keep, out = pickle.load(open('raw/soldier.pkl', 'rb')); parts = []; blob = []; o
 arms = ('Glove','KnuckleGuard','FingerPad','CuffStrap','CuffBuckle','Sleeve','ForearmGuard','ElbowCop','ArmStrap')
 for name, par, mats, V, L, mi, N in out:
     b = name.split('.')[0]; p = par.split('.')[0]
-    if b in ('SensorScrew','SensorStep','Lining','PackLED') : continue
+    if b in ('SensorScrew','SensorStep','Lining','PackLED','FlagThread') : continue
     for k, m in enumerate(mats):
         s = mi == k
         if not s.any(): continue

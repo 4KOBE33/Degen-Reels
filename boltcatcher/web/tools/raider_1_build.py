@@ -8,7 +8,10 @@ for o in list(bpy.data.objects):
     me = bpy.data.meshes.new_from_object(o.evaluated_get(dg)); me.transform(o.matrix_world); me.calc_loop_triangles(); n = len(me.loop_triangles)
     if not n: continue
     L = np.empty(n*3, np.int32); me.loop_triangles.foreach_get('vertices', L); mi = np.empty(n, np.int32); me.loop_triangles.foreach_get('material_index', mi); N = np.empty(n*9, np.float32); me.loop_triangles.foreach_get('split_normals', N); V = np.empty(len(me.vertices)*3, np.float32); me.vertices.foreach_get('co', V)
-    out.append((o.name, o.parent.name if o.parent else '', [m.name if m else '' for m in me.materials], V.reshape(-1,3), L.reshape(-1,3), mi, N.reshape(-1,3)))
+    mats = [m.name if m else '' for m in me.materials]
+    if o.name.startswith('Parka') and 'pr' in me.attributes and me.attributes['pr'].domain == 'POINT':   # the quilted hip guard is painted into the coat: give it its own material
+        a = np.empty(len(me.vertices), np.float32); me.attributes['pr'].data.foreach_get('value', a); mi[a[L.reshape(-1, 3)].mean(1) > .004] = len(mats); mats.append('OchreQuilt'); print('guard', int((mi == len(mats) - 1).sum()))
+    out.append((o.name, o.parent.name if o.parent else '', mats, V.reshape(-1,3), L.reshape(-1,3), mi, N.reshape(-1,3)))
 pickle.dump((keep, out), open('raw/soldier.pkl', 'wb')); print('done', time.time() - t); 
 from collections import Counter; c = Counter()
 for a in out: c[(a[0].split('.')[0], a[1].split('.')[0], a[2][0] if a[2] else '')] += len(a[4])
