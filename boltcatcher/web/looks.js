@@ -112,6 +112,11 @@ export function solid(kind, color = [1, 1, 1], {rust = .5, snow = .55, frost = .
           float k = KIND == 3 ? .0016 : .16; vec4 a = tri(vW * k, N0), f = tri(vW * k * 6., N0); float la = texture2D(uNoise, vec2((vW.x + vW.z) * k * .1, vW.y * k * 2.6 + a.r * .1)).g;
           c = mix(vec3(.016, .017, .022), vec3(.060, .057, .062), smoothstep(.3, .7, a.r)); c = mix(c, vec3(.095, .074, .062), smoothstep(.52, .7, la) * .5); gR = .75; gB = (vec3(a.g, f.g, a.r) - .5) * (KIND == 2 ? .7 : 1.3) + (f.rgg - .5) * vec3(.9, .4, -.9);
           if (KIND == 2) { vec4 d = tri(vW * .42, N0), g = tri(vW * 2.3, N0); float ck = smoothstep(.055, .0, d.a); c *= mix(.7, 1.45, g.r * .6 + d.g * .4) * (1. - ck * .75); gB += (g.rgb - .5) * vec3(.75, .5, -.75) + (d.gbr - .5) * vec3(.8, .5, -.8); c = mix(c, vec3(.16, .15, .15), smoothstep(.60, .72, g.g * .5 + d.b * .55) * .5); } float sn = smoothstep(KIND == 3 ? .52 : .56, KIND == 3 ? .80 : .82, N0.y + (a.g - .5) * .7 + (f.r - .5) * .45); c = mix(c, vec3(.84, .88, .93), sn);
+        #elif KIND == 6
+          vec4 a = tri(vW * .22, N0), d = tri(vW * 1.1, N0), f = tri(vW * 5.5, N0); float edge = clamp(vCav, 0., 1.), pore = smoothstep(.66, .74, f.b), ck = smoothstep(.045, .0, d.a) * .7, stain = texture2D(uNoise, vec2((vW.x + vW.z) * .9, vW.y * .10)).r;
+          c = mix(vec3(.040, .044, .054), vec3(.105, .108, .118), smoothstep(.30, .72, a.r * .55 + d.g * .45)); c = mix(c, vec3(.150, .118, .092), smoothstep(.54, .74, stain * .6 + a.g * .45) * .45); c *= mix(.80, 1.22, f.r); c *= 1. - pore * .45; c *= 1. - ck; c = mix(c, c * 1.8 + .02, smoothstep(.72, .98, edge) * .6); c *= mix(.16, 1.15, smoothstep(.02, .72, edge));
+          gR = .72 + (f.g - .5) * .3; gB = (d.gbr - .5) * vec3(.42, .3, -.42) + (f.rgb - .5) * vec3(.55, .42, -.55);
+          float sn = smoothstep(.62, .86, N0.y + (a.g - .5) * .45 + (d.r - .5) * .4) + .75 * smoothstep(.74, .86, d.b * .55 + a.r * .55) * smoothstep(-.45, -.95, dot(N0.xz, vec2(.5, .866))); sn = clamp(sn, 0., 1.); float rime = smoothstep(.45, .8, a.b * .5 + d.r * .5) * .10; c = mix(c, vec3(.55, .62, .70), rime * edge); c = mix(c, vec3(.84, .88, .93), sn); gR = mix(gR, .8, sn);
         #elif KIND == 4
           vec4 a = tri(vW * .7, N0); c = vec3(.87, .90, .94); gR = .8; gB = (a.rgg - .5) * vec3(.4, .2, -.4);
         #elif KIND == 5
