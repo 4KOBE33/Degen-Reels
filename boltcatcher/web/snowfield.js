@@ -62,8 +62,8 @@ export class SnowField {
     for (let j = w[1]; j < w[3]; j++) for (let i = w[0]; i < w[2]; i++) {
       const px = this.ox + (i + .5) * this.cell, pz = this.oz + (j + .5) * this.cell; if (Math.hypot(px - x, pz - z) > .6) { rimW.push(0); continue }
       const [u, v, s, tear, X, Y] = shape(px, pz), k = j * n + i;
-      const lug = (.5 + .5 * Math.cos((u + .22 * Math.abs(v)) * 6.2832 / .42)) * smooth(-.04, -.20, s) * smooth(.10, .24, Math.abs(u + .30)), sole = 1 + .07 * smooth(-.5, -1, u) + .03 * smooth(.6, 1.3, u) - .09 * Math.exp(-(((u + .28) / .30) ** 2)) - .10 * lug;
-      const run = sink * (.30 + .24 * noise(X * 1.7, Y * 1.7, sd + 10) + .34 * smooth(-.1, .6, v * weak) * smooth(1.5, .3, Math.abs(u - .1))) + .02; let wall = clamp01(1 - (s + tear * 1.3) / run); if (s + tear * .4 < 0) wall = 1;
+      const lug = (.5 + .5 * Math.cos((u + .22 * Math.abs(v)) * 6.2832 / .66)) * smooth(-.04, -.16, s) * smooth(.10, .24, Math.abs(u + .30)), sole = 1 + .07 * smooth(-.5, -1, u) + .03 * smooth(.6, 1.3, u) - .09 * Math.exp(-(((u + .28) / .30) ** 2)) - .20 * lug;
+      const run = sink * (.13 + .13 * noise(X * 1.7, Y * 1.7, sd + 10) + .24 * smooth(-.1, .6, v * weak) * smooth(1.5, .3, Math.abs(u - .1))) + .02; let wall = clamp01(1 - (s + tear * 1.3) / run); if (s + tear * .4 < 0) wall = 1;
       const press = wall * sink * (s < .1 ? sole : 1), toe = smooth(.26, -.20, capsule(u, v, 1, .52, 2.9, .26) + tear * 1.6) * smooth(3.3, 1.1, u) * .5, heel = smooth(.22, -.16, capsule(u, v, -2, .26, -1, .40) + tear * 1.6) * smooth(-2.4, -1.1, u) * .26;
       const drag = Math.max(Math.max(toe, heel) * sink * (.75 + .5 * noise(X * 3, Y * 3, sd + 2)) - press, 0), old = this.dh[k];
       if (press > .02 * sink) { const nu = Math.min(old, here - press * U); dug += (old - nu) * .45; this.dh[k] = nu } if (drag > 0) { const d = Math.min(drag * U, (this.depth + this.dh[k]) * .5); this.dh[k] -= d; dug += d }
@@ -79,8 +79,8 @@ export class SnowField {
     const R = 2.3 * Math.cbrt(energy), sd = ++this.count % 89 + 100; if (!this.inside(x, z, R * U * 4)) return {radius: R * U, thrown: 0};
     const flat = Math.min(1, Math.hypot(dx, dz)), fx = flat > .001 ? dx / flat : 1, fz = flat > .001 ? dz / flat : 0, w = this._win(x, z, R * U * 4), n = this.n, h0 = Math.max(.05, this.depth + this.get(x, z)) / U, tough = 1 - .55 * this.attr(x, z, 0), deep = Math.min(1.05 * R * tough, h0 * .84); let dug = 0, sum = 0; const rim = new Float32Array((w[2] - w[0]) * (w[3] - w[1]));
     const polar = (px, pz) => { const rx = (px - x) / U, ry = (pz - z) / U, u = rx * fx + ry * fz - .25 * R * flat, v = -rx * fz + ry * fx, r = Math.hypot(u / (1 + .28 * flat), v), l = Math.hypot(u, v) || 1, cx = u / l, cy = v / l, X = px / U, Y = pz / U; return [r, r / (R * (1 + .34 * (noise(cx * 1.8 + 9, cy * 1.8 + 9, sd) - .5) + .16 * (noise(X * .75, Y * .75, sd + 8) - .5))), cx, cy, X, Y] };
-    let q = 0; for (let j = w[1]; j < w[3]; j++) for (let i = w[0]; i < w[2]; i++, q++) {
-      const [r, d, cx, cy, X, Y] = polar(this.ox + (i + .5) * this.cell, this.oz + (j + .5) * this.cell), k = j * n + i;
+    const far = (R * U * 4.3) ** 2; let q = 0; for (let j = w[1]; j < w[3]; j++) for (let i = w[0]; i < w[2]; i++, q++) {
+      const wx = this.ox + (i + .5) * this.cell, wz = this.oz + (j + .5) * this.cell; if ((wx - x) ** 2 + (wz - z) ** 2 > far) continue; const [r, d, cx, cy, X, Y] = polar(wx, wz), k = j * n + i;
       if (d < 1) { const core = smooth(.40, .10, d), rag = d < .3 ? 1 : 1 + (.22 * (noise(X * 1.6, Y * 1.6, sd + 2) - .5) + .14 * (noise(X * 5, Y * 5, sd + 3) - .5)), b = Math.min((1 - d ** 3) ** .8 * deep * rag + core * .35 * R, Math.max(0, (this.depth + this.dh[k]) / U * .96)) * U; this.dh[k] -= b; dug += b * (1 - core * .8) }
       if (d > .93) { const ray = noise(cx * 3.4 + 50, cy * 3.4 + 50, sd + 4) ** 2 * 1.9 + .15, clod = Math.max(noise(X * 1.3, Y * 1.3, sd + 5) + noise(X * 3.6, Y * 3.6, sd + 6) * .8 + noise(X * 9, Y * 9, sd + 7) * .4 - .75, .02); const a = Math.max(d, .93) ** -3.4 * smooth(3.9, 2.6, r / R) * (1 + .8 * flat * cx) * ray * clod; rim[q] = a; sum += a } }
     const cap = .075 * Math.cbrt(energy); q = 0; if (sum > 0) for (let j = w[1]; j < w[3]; j++) for (let i = w[0]; i < w[2]; i++, q++) if (rim[q]) this.dh[j * n + i] += cap * Math.tanh(rim[q] / sum * dug * .62 / cap);
