@@ -27,7 +27,7 @@ void main() {
   vec3 ice = texture(uIce, iv).rgb; if (is(5.)) ice *= .75;
   float heat = is(4.) ? smoothstep(1.02, .30, length((vUv - vec2(.5, .02)) * vec2(1.25, 1.) * vec2(min(asp, 1.2) / 1.2, 1.)) + (fb(vUv * 5.) - .5) * .25) : 0.; if (is(4.)) ice = mix(dot(ice, vec3(.3, .55, .15)) * vec3(.70, .92, 1.08), ice * vec3(1.12, .92, .74), heat);
   // the light behind it wanders
-  float sweep = .86 + .22 * sin(uT * .23 + vUv.x * 3.1 + vUv.y * 1.7) + .08 * sin(uT * .61 - vUv.x * 5.); if (is(4.)) sweep *= .90 + .10 * vn(vec2(uT * 5., 1.)) + .10 * vn(vec2(uT * 11., 4.)); ice *= sweep; if (is(3.)) ice = ice * ice * (3. - 2. * ice) * vec3(.86, .98, 1.);
+  float sweep = .86 + .22 * sin(uT * .23 + vUv.x * 3.1 + vUv.y * 1.7) + .08 * sin(uT * .61 - vUv.x * 5.); if (is(4.)) sweep *= .90 + .10 * vn(vec2(uT * 5., 1.)) + .10 * vn(vec2(uT * 11., 4.)); if (is(3.)) sweep = .82 + (sweep - .86) * .3; ice *= sweep; if (is(3.)) ice = ice * ice * (3. - 2. * ice) * vec3(.86, .98, 1.);
   float L = dot(ice, vec3(.3, .55, .15)), thick = clamp(L * 1.5, 0., 1.);
   vec2 at = vUv + n * .052 * uBend * g * vec2(1. / max(asp, 1.), 1.); float lod = g * (is(5.) ? 1.3 + thick * 3. : .4 + thick * 4.5);
   vec3 c = textureLod(uFrame, at, lod).rgb; if (g > .01) { float q = g * .0022 * uBend; c.r = textureLod(uFrame, at + n * q * 2., lod).r; c.b = textureLod(uFrame, at - n * q * 2., lod).b; }
