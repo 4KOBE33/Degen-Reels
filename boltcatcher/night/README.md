@@ -1,3 +1,7 @@
 # Night version (in progress)
 
-Always night, a flashlight, melee, and waves of frozen miners. These files go over a copy of `../web`; everything else is shared. `checks/` holds the browser checks used while building it.
+Always night, a flashlight, melee, and waves of the dead on an open plain. These files go over a copy of `../web`; everything else is shared.
+
+- `outposts.js` builds the six places beyond the mine and the crags between them.
+- `tools/` sculpts, paints and thins the zombie bodies: `all.sh 2048`, then `far.py`, then `join.py`. The paths in it are from the build machine.
+- `checks/` holds the browser checks. `train.cjs` runs rings with a horde behind it and measures how tightly it bunches.

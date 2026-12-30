@@ -1,0 +1,4 @@
+// map.cjs i j : pictures of places i..j
+const [a, b] = process.argv.slice(2).map(Number);
+require('./lib.cjs')(async (sim, shot, p) => { await p.waitForSelector('#go:not([hidden])'); await p.evaluate(() => { const g = game; g.pace.set(3); g.shift(); g.begin(true); g.gun.visible = false; document.querySelector('#hud').style.opacity = 0 });
+  const V = [[-38, -54, -56, -36, 4], [-90, -10, -90, 12, 0], [-48, 50, -30, 36, 6], [-92, 60, -112, 74, 2], [-100, -74, -84, -60, 2], [-4, -80, 8, -62, 1]]; for (let i = a; i <= b; i++) { const [x, z, u, v, h] = V[i]; await p.evaluate(([x, z, u, v, h]) => { const g = game; g.me.p.set(u, g.ground(u, v), v); g.me.v.set(0, 0, 0); g.me.yaw = Math.atan2(-(x - u), -(z - v)); g.me.pitch = .06; for (let k = 0; k < 30; k++) g.frame(0, .033, false) }, [x, z, u, v, h]); await shot(`v/p_${i}.png`) } }, {hash: '', w: 1000, h: 560})
