@@ -11,7 +11,7 @@ export const ENDS = {
 export const HOW = {claw: [2.4, 1, .85, 0], brute: [1.7, 1.5, .95, 1], spit: [1.25, 1.2, .7, 1], cold: [4.2, .8, .5, 0], blast: [2.5, 1.1, .85, 0], yeti: [1.6, 1.6, .95, 0], pause: [.7, .35, .8, 0]};
 export const KIND = ['claw', 'brute', 'spit', 'cold', 'blast', 'pause', 'yeti'];
 export const deathFrag = `
-uniform sampler2D uFrame, uIce, uData, uText; uniform vec2 uRes; uniform float uT, uG, uK, uBend, uLeft, uTurn, uWord; in vec2 vUv; out vec4 o;
+uniform sampler2D uFrame, uIce, uData, uText; uniform vec2 uRes; uniform float uT, uG, uK, uBend, uLeft, uTurn, uWord, uSlim; in vec2 vUv; out vec4 o;
 float hs(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(hs(i), hs(i + vec2(1., 0.)), f.x), mix(hs(i + vec2(0., 1.)), hs(i + vec2(1., 1.)), f.x), f.y); }
 float fb(vec2 p) { return vn(p) * .55 + vn(p * 2.1 + 7.) * .29 + vn(p * 4.3 + 3.) * .16; }
@@ -19,8 +19,9 @@ bool is(float k) { return abs(uK - k) < .5; }
 void main() {
   // lay the ice over the screen: turned on tall screens, stretched a little and cut a little on the others
   float asp = uRes.x / uRes.y; vec2 p = vUv - .5, s = vec2(1.); bool turn = asp < 1. && uTurn > .5; if (turn) p = vec2(p.y, -p.x); float r = (turn ? 1. / asp : asp) / 1.6; s = r > 1. ? vec2(1., 1. / sqrt(r)) : vec2(sqrt(r) * (asp < 1. ? .92 : 1.), 1.);
+  bool slim = uSlim > .5; if (slim) { float k = asp / .4625; s = k < 1. ? vec2(k, 1.) : vec2(1., 1. / k); p.y += k < 1. ? 0. : .5 - .5 * k; }
   float ease = smoothstep(0., 1., uG); vec2 iv = p * s * (1.03 - .03 * ease) + .5 + vec2(sin(uT * .05), cos(uT * .041)) * .0035;
-  if (asp < 1. && !turn) iv += smoothstep(1., .55, asp) * (is(3.) ? vec2(.255, .262) : is(0.) ? vec2(.14, 0.) : is(1.) ? vec2(.33, -.17) : is(6.) ? vec2(-.19, 0.) : vec2(0.)); iv = 1. - abs(1. - abs(iv)); if (is(3.) && asp < 1.) iv.y = min(iv.y, 1.86 - iv.y); if (is(6.) && !turn) iv.y = 1. - (1. - iv.y) * mix(1., .70, smoothstep(1., .55, asp));   // on tall screens, keep the marks in the picture
+  if (asp < 1. && !turn && !slim) iv += smoothstep(1., .55, asp) * (is(3.) ? vec2(.255, .262) : is(0.) ? vec2(.14, 0.) : is(1.) ? vec2(.33, -.17) : is(6.) ? vec2(-.19, 0.) : vec2(0.)); iv = 1. - abs(1. - abs(iv)); if (is(3.) && asp < 1. && !slim) iv.y = min(iv.y, 1.86 - iv.y); if (is(6.) && !turn && !slim) iv.y = 1. - (1. - iv.y) * mix(1., .70, smoothstep(1., .55, asp));   // on tall screens, keep the marks in the picture
   vec3 dt = textureLod(uData, iv, 0.).rgb; vec2 n = (dt.xy * 2. - 1.) * vec2(1., -1.); if (turn) n = vec2(-n.y, n.x);
   float when = mix(textureLod(uData, iv, 3.).b, dt.z, .25) * 1.05, w = is(3.) ? .30 : is(1.) || is(6.) ? .05 : .11, g = smoothstep(when, when + w, uG * (1.1 + w)), rim = g * (1. - g) * 4.;
   vec3 ice = texture(uIce, iv).rgb; if (is(5.)) ice *= .75;
@@ -47,19 +48,24 @@ void main() {
     vec3 ink = mix(vec3(.50, .66, .78), vec3(.92, .97, 1.), clamp(frost * 1.25 + .12, 0., 1.)) * (.86 + .20 * fine); float hold = .93;
     if (is(0.)) { float low = textureLod(uText, vUv + vec2(0., -.030), 3.5).r, g2 = fb(gl_FragCoord.xy * vec2(.021, .012) + 40.), st = smoothstep(.50, .74, g2 * .62 + (1. - low) * .40 + (fine - .5) * .10); ink = mix(ink, ink * mix(vec3(.40, .10, .09), vec3(.17, .025, .025), smoothstep(.45, .75, grain + (1. - low) * .3)), st * .92); hold *= 1. - smoothstep(.52, .64, length(n)); }
     if (is(1.) || is(6.)) {                                    // clean ice, split where the pane is split
-      vec2 e = vec2(1.5 / 800., 1.5 / 500.); vec3 d1 = textureLod(uData, iv + vec2(e.x, 0.), 0.).rgb, d2 = textureLod(uData, iv + vec2(0., e.y), 0.).rgb; float cr = smoothstep(.05, .20, length(d1.xy - dt.xy) + length(d2.xy - dt.xy));
+      vec2 e = 1.5 / vec2(textureSize(uData, 0)); vec3 d1 = textureLod(uData, iv + vec2(e.x, 0.), 0.).rgb, d2 = textureLod(uData, iv + vec2(0., e.y), 0.).rgb; float cr = smoothstep(.05, .20, length(d1.xy - dt.xy) + length(d2.xy - dt.xy));
       vec2 q = gl_FragCoord.xy / uRes.y * 8.; q += (vec2(vn(q * 2.3), vn(q * 2.3 + 9.)) - .5) * .22; vec2 a = vec2(9.), w1 = floor(q); vec2 r1 = vec2(0.); for (int i = 0; i < 9; i++) { vec2 b = w1 + vec2(float(i % 3) - 1., float(i / 3) - 1.); vec2 z = b + vec2(hs(b), hs(b + 17.)) - q; float l = dot(z, z); if (l < a.x) { a.y = a.x; a.x = l; r1 = b; } else if (l < a.y) a.y = l; }
       float seam = 1. - smoothstep(.0, .030, sqrt(a.y) - sqrt(a.x)), cell = hs(r1 + 3.); cr = max(cr, seam * step(.25, cell)); ink = mix(vec3(.60, .76, .86), vec3(.95, .985, 1.), clamp(.55 + .2 * frost + .4 * (cell - .3), 0., 1.)) * (.93 + .09 * fine); ink = mix(ink, vec3(.05, .14, .21), cr * .88); }
     if (is(4.)) ink = mix(vec3(1., .46, .13), vec3(.93, .96, 1.), smoothstep(.20, .85, 1. - heat + (frost - .4) * .7)) * (.9 + .16 * fine);
     if (is(3.)) {
-      // cut a hand deep into the slab: look down the walls to a floor that glows
-      float u = min(uRes.y / 635., uRes.x / 720.), z = 1.; vec2 lean = vec2((vUv.x - .5) * .5, -.95) * px * u; for (int i = 1; i <= 12; i++) { float k = float(i); if (textureLod(uText, tv + lean * k * 1.15, 0.).r < .5) { z = k / 12.; break; } } bool wall = z < 1.;
-      float near = 0.; for (int i = 0; i < 12; i++) { float a = float(i) * 2.4; near += textureLod(uText, tv + vec2(cos(a), sin(a)) * px * u * (4. + float(i) * 1.7), 2.).r; } near /= 12.;
-      float deep = fb(gl_FragCoord.xy / u * .018 + 3.), pulse = .92 + .08 * sin(uT * .7); vec3 glow = mix(vec3(.004, .10, .15), vec3(.22, .86, .92), smoothstep(.42, .98, near) * (.40 + 1.0 * deep)) * pulse; glow *= .72 + .28 * fine; glow += vec3(.5, .9, .95) * pow(vn(gl_FragCoord.xy / u * vec2(.06, .02) + 7.), 6.) * .5;
-      ink = wall ? mix(vec3(.80, .97, 1.), vec3(.0, .10, .15), pow(z, .42)) * (.72 + .55 * deep) : glow;
-      // frost grows back over the lip
-      float lip = 1. - smoothstep(.42, .80, near), need = fb(gl_FragCoord.xy / u * vec2(.10, .055)) * .6 + vn(gl_FragCoord.xy / u * .42) * .25 + frost * .35, patch_ = vn(gl_FragCoord.xy / u * .013 + 5.), fz = smoothstep(.66, .84, lip * .44 + need * .50 + patch_ * .46 - .22); ink = mix(ink, vec3(.74, .88, .92) * (.82 + .25 * fine), fz * .92); hold = 1.;
-      float out_ = max(soft - m, 0.); c = mix(c, vec3(.80, .93, .96), clamp(out_ * 1.6, 0., 1.) * smoothstep(.55, .85, need + patch_ * .3 - .1) * .7 * show); c += vec3(.02, .16, .18) * max(far - m, 0.) * show; }
+      // cut a hand deep into clear ice: a dark wall above, a lit edge below, cracks and air inside
+      float u = min(uRes.y / 635., uRes.x / 720.); vec2 fp = gl_FragCoord.xy / u, lean = vec2((vUv.x - .5) * .9, 1.) * px * u; float up = 1., dn2 = 1., sd = 1.; for (int i = 1; i <= 12; i++) { float k = float(i); if (up == 1. && textureLod(uText, tv + lean * k * 1.25, 0.).r < .5) up = k / 13.; if (dn2 == 1. && textureLod(uText, tv - lean * k * .62, 0.).r < .5) dn2 = k / 13.; if (sd == 1. && textureLod(uText, tv + vec2(vUv.x < .5 ? -1. : 1., 0.) * px * u * k * .6, 0.).r < .5) sd = k / 13.; }
+      float body = vn(fp * .011 + 4.) * .6 + vn(fp * .027) * .4, pulse = .94 + .06 * sin(uT * .7); vec3 thru = textureLod(uIce, iv - n * .05 + vec2(.02, -.03), 2.).rgb;
+      ink = mix(vec3(.045, .175, .205), vec3(.31, .60, .635), smoothstep(.22, .80, body + (1. - up) * -.2 + (1. - dn2) * .25)) * pulse; ink = mix(ink, thru * thru * vec3(.62, .95, 1.), .32);
+      // fine cracks, each a hair of light
+      { vec2 q = fp * .024; q += (vec2(vn(q * 1.7), vn(q * 1.7 + 9.)) - .5) * .22; vec2 a = vec2(9.), w1 = floor(q), r1 = vec2(0.), r2 = r1; for (int i = 0; i < 9; i++) { vec2 b = w1 + vec2(float(i % 3) - 1., float(i / 3) - 1.), z = b + vec2(hs(b), hs(b + 17.)) - q; float l = dot(z, z); if (l < a.x) { a.y = a.x; r2 = r1; a.x = l; r1 = b; } else if (l < a.y) { a.y = l; r2 = b; } }
+        float gap = sqrt(a.y) - sqrt(a.x), keep = step(.52, hs(r1 + r2)); ink += vec3(.50, .72, .76) * (1. - smoothstep(.0, .030, gap)) * keep * .75; ink *= 1. - .22 * (1. - smoothstep(.0, .16, gap)) * keep; ink *= .90 + .20 * hs(r1 + 5.); }
+      // air, caught as it rose
+      for (int l = 0; l < 2; l++) { float k = l == 0 ? 9. : 17.; vec2 q = fp / k + float(l) * 7.3, b = floor(q), h = vec2(hs(b + 2.), hs(b + 31.)); float have = step(l == 0 ? .80 : .85, hs(b + 53.)), R = .07 + .17 * h.x * h.y + .04; vec2 z = (q - b - .28 - h * .44) * vec2(1., .72); float e = length(z), ring = smoothstep(R, R * .82, e) * smoothstep(R * .35, R * .95, e); ink += have * (ring * vec3(.30, .46, .48) + smoothstep(R * .42, 0., length(z - vec2(-.35, .38) * R)) * vec3(.65, .80, .82)); }
+      ink = mix(ink, vec3(.006, .040, .055), (1. - smoothstep(.10, .85, up)) * .94); ink = mix(ink, vec3(.012, .07, .09), (1. - smoothstep(.1, .8, sd)) * .55); ink += vec3(.52, .74, .77) * (1. - smoothstep(.06, .42, dn2)) * step(.35, up) * (.55 + .5 * body);
+      // frost needles, grown over the edge both ways
+      vec2 fr = vec2(textureLod(uText, vUv, 0.).g, textureLod(uText, vUv, 0.).b); ink = mix(ink, vec3(.70, .84, .88) * (.86 + .2 * fine), min(fr.y, 1.) * .88); hold = 1.;
+      c *= 1. - .20 * max(soft - m, 0.) * show; c = mix(c, vec3(.72, .87, .91) * (.85 + .2 * fine), min(fr.x, 1.) * .80 * show); if (uSlim < .5) c *= 1. - .22 * smoothstep(.02, .45, textureLod(uText, vUv, 6.).r) * show; }
     c *= 1. - (is(3.) ? .0 : .60) * max(max(soft, far * .8) - m, 0.) * show; c = mix(c, ink, m * hold * show); c += ed * (is(3.) ? -.10 : is(4.) ? .20 : .24) * show * vec3(.85, .95, 1.);
   }
   c += (hs(gl_FragCoord.xy + fract(uT) * 61.) - .5) * .012; o = vec4(max(c, 0.), 1.);
