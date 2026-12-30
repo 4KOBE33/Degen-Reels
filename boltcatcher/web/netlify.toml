@@ -1,0 +1,4 @@
+# Used by Netlify when the base directory is boltcatcher/web. Plain files, nothing to build.
+[build]
+  command = ""
+  publish = "."
