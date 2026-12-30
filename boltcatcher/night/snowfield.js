@@ -43,11 +43,11 @@ function* carve(kind, seed) {
   const {ext, n, size} = KIND[kind], d = new Float32Array(n * n * 2), a = new Uint8Array(n * n * 4), sd = seed * 13 + kind * 57 + 3, blow = kind === 1, u0 = size * 10;
   for (let j = 0; j < n; j++) { for (let i = 0; i < n; i++) {
       const u = ((i + .5) / n * 2 - 1) * ext, v = ((j + .5) / n * 2 - 1) * ext, r = Math.sqrt(u * u + v * v), k = j * n + i; if (r > ext * .985) continue; const cx = u / (r + 1e-6), cy = v / (r + 1e-6), X = u * u0, Y = v * u0;
-      const jag = blow ? .34 * (noise(cx * 1.5 + 9, cy * 1.5 + 9, sd) - .5) + .30 * (noise(cx * 4.2 + 9, cy * 4.2 + 9, sd + 1) - .5) + .12 * (noise(X * .55, Y * .55, sd + 8) - .5) : .40 * (noise(cx * 1.8 + 9, cy * 1.8 + 9, sd) - .5) + .26 * (noise(X * .75, Y * .75, sd + 8) - .5), q = r / (1 + jag), rough = noise(X * 1.6, Y * 1.6, sd + 2) - .5, tiny = noise(X * 5, Y * 5, sd + 3) - .5; let hole = 0, up = 0;
+      const jag = blow ? .34 * (noise(cx * 1.5 + 9, cy * 1.5 + 9, sd) - .5) + .30 * (noise(cx * 4.2 + 9, cy * 4.2 + 9, sd + 1) - .5) + .12 * (noise(X * .55, Y * .55, sd + 8) - .5) : .34 * (noise(cx * .8 + 9, cy * .8 + 9, sd) - .5) + .34 * (noise(X * .55, Y * .55, sd + 8) - .5), q = r / (1 + jag), rough = noise(X * 1.6, Y * 1.6, sd + 2) - .5, tiny = noise(X * 5, Y * 5, sd + 3) - .5; let hole = 0, up = 0;
       if (q < 1) {
         if (blow) { const q1 = clamp01(q + (rough * .26 + tiny * .10) * smooth(.35, .75, q) * smooth(1, .93, q)); let f = Math.min(1, (1 - q1 ** 2.8) ** .85 * 1.30); const L = [0, .13, .29, .52, .74, 1]; for (let m = 1; m < 6; m++) if (f <= L[m] || m === 5) { const t = clamp01((f - L[m - 1]) / (L[m] - L[m - 1])), st = L[m - 1] + (L[m] - L[m - 1]) * smooth(.55, .95, t); f += (st - f) * (.95 * smooth(.34, .50, noise(cx * 2.6 + m * 3, cy * 2.6, sd + 20 + m))) * smooth(1.05, .8, f); break }       // snow layers stand out as broken ledges
           hole = clamp01(f + tiny * .11 * smooth(1, .7, f) - (q < .62 ? .055 * (1 - smooth(.0, .10, Math.abs(noise(X * .42, Y * .42, sd + 6) - .5))) + .05 * (noise(X * .9, Y * .9, sd + 7) - .4) : 0)) }
-        else hole = (1 - q ** 3) ** .8 * (q < .3 ? 1 : 1 + rough * .22 + tiny * .14);
+        else { const e = Math.sqrt((u + .20) ** 2 + (v - .08) ** 2) / (1.16 + jag), m = Math.max(0, 1 - e * e), lump = noise(X * 1.1, Y * 1.1, sd + 21) - .5; hole = clamp01(.62 * m ** 1.1 + .38 * smooth(.55, .15, e) + (lump * .34 + rough * .16 + tiny * .08) * smooth(0, .25, m) * smooth(1, .5, m)) * smooth(1, .86, q) };
       }
       const ray = noise(cx * 3.3 + 50, cy * 3.3 + 50, sd + 4), jet = smooth(.54, .80, ray), out = smooth(ext * .96, ext * .6, r);
       if (q > .93) {
@@ -56,7 +56,7 @@ function* carve(kind, seed) {
             + lip * out * jet * (.010 + .030 * smooth(3.4, 1.2, r)) * (.5 + noise(X * 2.4, Y * 2.4, sd + 11)) }
         else { const lip = smooth(.93, 1.05, q); up = lip * out * (.050 * Math.exp(-(((q - 1.12) / .24) ** 2)) * (.4 + 1.2 * ray) + .060 * plates(X * 1.25, Y * 1.25, sd + 30, .10 + .75 * smooth(1.9, 1.05, q)) * smooth(2.6, 1.1, q) + .022 * plates(X * 2.9, Y * 2.9, sd + 40, .06 + .5 * smooth(2.8, 1.1, q) + .2 * jet) + .010 * jet * smooth(3, 1.2, r) * (.4 + noise(X * 4, Y * 4, sd + 11))) }
       }
-      d[k * 2] = hole; const cap = blow ? .25 : .13; d[k * 2 + 1] = up > 0 ? cap * Math.tanh(up / cap) : 0; const o = k * 4, loose = smooth(blow ? 3.4 : 3, 1, q) * (.12 + .20 * jet), ice = blow ? smooth(.80, .58, q + rough * .55 + tiny * .14) : smooth(1.02, .80, q);
+      d[k * 2] = hole; const cap = blow ? .25 : .13; d[k * 2 + 1] = up > 0 ? cap * Math.tanh(up / cap) : 0; const o = k * 4, loose = smooth(blow ? 3.4 : 3, 1, q) * (.12 + .20 * jet), ice = blow ? smooth(.80, .58, q + rough * .55 + tiny * .14) : smooth(.80, .52, q + rough * .4);
       a[o] = 255 * loose * smooth(.85, 1.0, q); a[o + 1] = 245 * ice; a[o + 2] = blow ? 255 * clamp01((.72 * smooth(.52, .80, ray + tiny * .16) * smooth(4.1, 1.1, r) * (.45 + .8 * noise(X * .8, Y * .8, sd + 12)) + .42 * smooth(1.35, .85, q) * (.4 + noise(X * .5, Y * .5, sd + 13))) * smooth(.45, .85, q)) : 70 * smooth(1.5, .9, q) * smooth(.45, .9, q) * ray; a[o + 3] = 255 * Math.max(smooth(1.2, .9, q), .5 * smooth(3, 1, q)) }
     if (j % (blow ? 3 : 6) === 2) yield }
   return {ext, n, d, a, r2: (ext * .985) ** 2};
@@ -117,8 +117,9 @@ export class SnowField {
   }
   /** A bolt lands. (dx, dz) = level part of its unit direction. Returns {radius, thrown} for the spray. The hole is a ready-made cast, turned, scaled and pressed in, so it costs well under a millisecond. */
   shoot(x, z, dx, dz, energy = 1) {
-    const R = .23 * Math.cbrt(energy), flat = Math.min(1, Math.hypot(dx, dz)), c = flat > .001 ? dx / flat : 1, s = flat > .001 ? dz / flat : 0, tough = 1 - .55 * this.attr(x, z, 0), h0 = Math.max(.05, this.depth + this.get(x, z));
-    return this._press(cast(0, this.shots = (this.shots || 0) + 1), x + c * R * .25 * flat, z + s * R * .25 * flat, c, s, R, Math.min(1.05 * R * tough, h0 * .84), .30 * R * tough, Math.min(1.2, R / .23), 1 + .28 * flat, .8 * flat);
+    { const t = (Math.random() - .5) * .9, C = Math.cos(t), S = Math.sin(t); [dx, dz] = [dx * C - dz * S, dx * S + dz * C] }
+    const R = .23 * Math.cbrt(energy) * (.88 + .3 * Math.random()), flat = Math.min(1, Math.hypot(dx, dz)), c = flat > .001 ? dx / flat : 1, s = flat > .001 ? dz / flat : 0, tough = 1 - .55 * this.attr(x, z, 0), h0 = Math.max(.05, this.depth + this.get(x, z));
+    return this._press(cast(0, this.shots = (this.shots || 0) + 1), x + c * R * .25 * flat, z + s * R * .25 * flat, c, s, R, Math.min(.92 * R * tough, h0 * .84), .30 * R * tough, Math.min(1.2, R / .23), 1 + .28 * flat, .8 * flat);
   }
   /** A charge goes off in the snow: a bowl down to the ice, torn walls in layers, a rim of broken crust and thrown rays. R = radius in meters. */
   blast(x, z, R = 1.12) { const a = Math.random() * 6.283; const t = cast(1, this.shots = (this.shots || 0) + 1), w = this._win(x, z, R * t.ext), out = {radius: R, thrown: 1.3 * R * R}; if (!this.inside(x, z, R * t.ext + .1)) return out;
@@ -135,8 +136,8 @@ export class SnowField {
   bleed(x, z, dx, dz, k = 1, pool = 0) {
     if (!this.inside(x, z, 4)) return; const A = this.at, L = Math.hypot(dx, dz) || 1, c = dx / L, s = dz / L, blot = (bx, bz, r, long, ca, sa, v, wob) => { const w = this._win(bx, bz, r * long + this.cell * 2), sd = bx * 3.1 + bz; this._paint(w, (px, pz, o) => { const u = (px - bx) * ca + (pz - bz) * sa, q = (pz - bz) * ca - (px - bx) * sa, d = Math.hypot(u / long, q) / r, e = 1 - d + (wob ? (noise(px * 2.3 + 40, pz * 2.3 + 40, 5) - .5) * 1.15 : 0); if (e > 0) A[o + 3] = Math.max(A[o + 3], Math.min(255, 255 * v * Math.min(1, e * 1.7))) }); this._touch(w) };
     if (pool) { blot(x, z, pool, 1.25, c, s, 1, true); return }
-    for (let i = 0, n = Math.round(9 + 13 * k); i < n; i++) { const h = Math.random(), a = (Math.random() + Math.random() - 1) * (.95 - .5 * h), d = .1 + h * h * (1.2 + 1.9 * k) + Math.random() * .25, ca = c * Math.cos(a) - s * Math.sin(a), sa = s * Math.cos(a) + c * Math.sin(a), r = (.045 + .10 * Math.random() ** 3) * (1 - .3 * h) * (.8 + .4 * k); blot(x + ca * d, z + sa * d, r, 1 + 3.2 * h, ca, sa, .5 + .5 * Math.random(), false) }
-    blot(x + c * .15, z + s * .15, .16 + .10 * k, 1.5, c, s, .8, true);
+    for (let i = 0, n = Math.round(12 + 18 * k); i < n; i++) { const h = Math.random(), a = (Math.random() + Math.random() - 1) * (.95 - .5 * h), d = .1 + h * h * (1.2 + 1.9 * k) + Math.random() * .25, ca = c * Math.cos(a) - s * Math.sin(a), sa = s * Math.cos(a) + c * Math.sin(a), r = (i & 1 ? .016 + .02 * Math.random() : .026 + .085 * Math.random() ** 4) * (1 - .3 * h) * (.8 + .4 * k); blot(x + ca * d, z + sa * d, r, (i & 1 ? 4.5 + 6 * h : 1.4 + 2 * h), ca, sa, .5 + .5 * Math.random(), false) }
+    blot(x + c * .15, z + s * .15, .13 + .08 * k, 2.6, c, s, .8, true);
   }
   /** Something small and hard drops in: a dent r wide and d deep. */
   dent(x, z, r, d) {
