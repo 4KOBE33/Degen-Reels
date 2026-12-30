@@ -1,6 +1,6 @@
 // Controls: tap-or-hold scope and crouch, look speeds and your own keys. Remembered on this device.
 const KEYS = {scope: 'KeyQ', crouch: 'KeyC', fire: 'KeyV', vent: 'KeyR', melee: 'KeyF', grenade: 'KeyG', light: 'KeyL'};
-const NAMES = {scope: 'Scope', crouch: 'Crouch', fire: 'Shoot', vent: 'Vent heat', melee: 'Melee', grenade: 'Grenade', light: 'Flashlight'};
+const NAMES = {scope: 'Scope', crouch: 'Crouch', fire: 'Shoot', vent: 'Vent heat', melee: 'Smash, catch, blast', grenade: 'Grenade', light: 'Flashlight'};
 const TAKEN = /^(Key[WASDP]|Shift|Space|Escape|Tab|Enter|Meta|Control|Alt|Arrow|F\d|CapsLock|ContextMenu)/;
 const SETS = {mouse: {pad: false, scope: 'hold', crouch: 'tap', look: 1, zoom: .6}, trackpad: {pad: true, scope: 'tap', crouch: 'tap', look: 1.5, zoom: .7}};
 export const keyName = c => ({Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Backslash: '\\', BracketLeft: '[', BracketRight: ']', Backquote: '`', Minus: '-', Equal: '='})[c] || c.replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Pad ');

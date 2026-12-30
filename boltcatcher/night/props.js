@@ -1,6 +1,6 @@
 // The rocks you hide behind and the standing ice: sculpted shapes, many copies, three levels of care by distance.
 import * as THREE from 'three';
-import {U, solidParts} from './looks.js';
+import {U, solidParts, slumps} from './looks.js';
 const V3 = THREE.Vector3, Q = new THREE.Quaternion(), UP = new V3(0, 1, 0), M = new THREE.Matrix4(), E = new THREE.Euler(), P = new V3(), S = new V3();
 
 const picture = async f => { const i = new Image(); i.src = f; await i.decode(); const t = new THREE.Texture(i); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; t.needsUpdate = true; return t };
@@ -106,9 +106,9 @@ export function makeProps({scene, base, few}) {
       { const a = away - .8 + hash(x, z, 9) * 1.6, d = r * .75, u = x + Math.cos(a) * d, v = z + Math.sin(a) * d; all.push({k: 'drift', x: u, z: v, y: base(u, v), r: r * 1.8, near: false, m: new THREE.Matrix4().compose(P.set(u, base(u, v) - .02, v), Q.setFromAxisAngle(UP, -.95 + (hash(x, z, 10) - .5) * .5), S.set(r * .72, .20 + .12 * hash(x, z, 11), r * .72)).elements.slice()}) }
       for (let i = 0; i < 6; i++) { const t = hash(x, z, 20 + i), q = .16 + .30 * hash(x, z, 30 + i) ** 2; lay('shard', away + (t - .5) * 4.2, r * (.95 + .75 * hash(x, z, 40 + i)), q * 1.3, q, q, q * .12, (hash(x, z, 50 + i) - .5) * 1.1) }
       LAMP.value[0].set(cx + 1.7, base(cx + 1.2, cz) + 3.9, cz); LAMP.value[1].set(cx - 16, base(cx - 16.5, cz - 5) + 3.9, cz - 5) },
-    build() {
+    build() { let soft_;
       for (const [x, z, a, b, h, t] of BLOCKS) { const r = Math.sqrt(a * b); put(pick(h / r, x, z), x, z, a * 1.0, b * 1.0, h, t + (hash(x, z, 9) < .5 ? Math.PI : 0), -.12) } for (const f of FIELD) T.rock(...f);
-      for (const k in shapes) { const mine = all.filter(o => o.k === k); if (!mine.length) continue; shapes[k].levels.forEach((g, l) => { const m = new THREE.InstancedMesh(g, k === 'drift' ? far : k[0] !== 'r' ? glassy : l ? far : near, mine.length); m.count = 0; m.receiveShadow = true; m.castShadow = k !== 'drift'; m.frustumCulled = false; m.matrixAutoUpdate = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(m); sets.push({m, k, l, list: []}) }) }
+      for (const k in shapes) { const mine = all.filter(o => o.k === k); if (!mine.length) continue; shapes[k].levels.forEach((g, l) => { const m = new THREE.InstancedMesh(g, k === 'drift' ? soft_ ||= slumps(Object.assign(far.clone(), {onBeforeCompile: far.onBeforeCompile, customProgramCacheKey: far.customProgramCacheKey})) : k[0] !== 'r' ? glassy : l ? far : near, mine.length); m.count = 0; m.receiveShadow = true; m.castShadow = k !== 'drift'; m.frustumCulled = false; m.matrixAutoUpdate = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(m); sets.push({m, k, l, list: []}) }) }
       for (const o of all) o.sets = sets.filter(s => s.k === o.k); scene.traverse(o => { const c = o.material && o.material.color; if (!mast && o.material && o.material.isMeshBasicMaterial && c && c.b > 10 && c.r < 6) mast = c }); full = mast ? mast.b : 1;
     },
     /** Which copies are drawn, and how finely. Only the nearest few get the full shape. */
