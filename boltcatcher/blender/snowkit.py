@@ -183,23 +183,23 @@ def snow_mat(name='Snow', near=True, sss=.0, scale=.5, sparkle=.10, glow=1.0):
     m, g = material(name); p = g.pos(); pack, ice, heat, rough, wet, crust, gr, dirt = (g.attr(a) for a in ('pack', 'ice', 'heat', 'rough', 'wet', 'crust', 'grain', 'dirt'))
     fine = g.noise(p, 9 if near else .35, 6, .68); grain = g.noise(p, 46, 3, .7); broad = g.noise(p, .11, 5)
     sugar = g.noise(p, 30, 3, .6)      # blown grains, 2-4 mm
-    h = fine * (.09 + rough * .9) + ((grain * (.04 + rough * .2) + sugar * gr * .20) if near else 0)
+    h = fine * (.09 + rough * .9) + ((grain * (.04 + rough * .2) + sugar * gr * .10) if near else 0)
     nrm = g.bump(h, .7, .028 if near else 1.2)
-    col = g.mix(broad.step(.3, .7), (.86, .885, .92), (.93, .935, .94)); col = g.mix(pack * .45, col, (.76, .82, .89)); col = g.mix(crust * .30, col, (.80, .86, .92))
+    col = g.mix(broad.step(.3, .7), (.86, .885, .92), (.93, .935, .94)); col = g.mix(pack.step(.15, .75) * .55, col, (.62, .73, .86)); col = g.mix(crust * .30, col, (.80, .86, .92))
     col = g.mix((dirt * (.45 + fine * .5 + broad * .3)).clip(), col, (.31, .31, .32))
     snow = snow_bsdf(g, nrm, sss=sss, scale=scale, sparkle=sparkle, base=col, rough=.62)
     if near: snow = g.shade(crust * .16, snow, g.node('BsdfGlossy', {'Color': (.9, .94, 1), 'Roughness': .34, 'Normal': nrm}))
     # Glaze: melted in a blink and frozen again. Grey-blue, bubbly, with runs down the wall.
-    runs = g.noise(p, .9, 4, .5, .4); milk = g.noise(p, 1.3, 6, .6); icen = g.bump(runs * .6 + g.noise(p, 4, 2, .4) * .12, .30, .06)
-    gc = g.mix(milk.step(.35, .70), (.13, .235, .31), (.42, .56, .64)); gc = g.mix((1 - ice.step(.45, .9)) * .8, gc, (.60, .65, .68))
-    glass = g.node('BsdfPrincipled', {'Base Color': gc, 'Roughness': milk.step(.3, .7, .05, .17), 'IOR': 1.31, 'Normal': icen, 'Coat Weight': .35, 'Coat Roughness': .04, 'Subsurface Weight': sss * .6, 'Subsurface Radius': (.4, .8, 1.0), 'Subsurface Scale': scale * 1.6})
+    runs = g.noise(p, .9, 4, .5, .4); milk = g.noise(p, 1.3, 6, .6); icen = g.bump(runs * .6 + g.noise(p, 4, 2, .4) * .10, .16, .06)
+    gc = g.mix(milk.step(.35, .70), (.045, .125, .20), (.20, .36, .47)); gc = g.mix((1 - ice.step(.45, .9)) * .8, gc, (.60, .65, .68))
+    glass = g.node('BsdfPrincipled', {'Base Color': gc, 'Roughness': milk.step(.3, .7, .16, .28), 'IOR': 1.31, 'Normal': icen, 'Coat Weight': .20, 'Coat Roughness': .12, 'Subsurface Weight': sss * .6, 'Subsurface Radius': (.4, .8, 1.0), 'Subsurface Scale': scale * 1.6})
     s = g.shade((ice.step(.25, .8) + (fine - .5) * ice * (1 - ice) * 3).clip(), snow, glass)
     s = g.node('AddShader', {0: s, 1: g.node('Emission', {0: g.mix(milk.step(.35, .7), (.35, .55, .70), (.62, .80, .92)), 1: ice * (1 - heat * 2).clip() * .06})})      # sky light that has soaked through the ice
     # Meltwater: soaked snow goes dark and shiny before it freezes.
     s = g.shade((wet * 9 * (fine + .2) * (1 - ice * .75)).clip() * .7, s, g.node('BsdfPrincipled', {'Base Color': (.17, .21, .245), 'Roughness': .06, 'IOR': 1.33, 'Normal': g.bump(fine, .25, .05), 'Coat Weight': 1.0, 'Coat Roughness': .02}))
     # Only the very bottom still glows: dull red edge, orange, and a small white-hot heart.
     t = heat * milk.step(.2, .8, .90, 1.05); e = g.mix(t.step(.18, .55), (.75, .022, .001), (1, .15, .010)); e = g.mix(t.step(.55, .88), e, (1, .42, .09)); e = g.mix(t.step(.90, 1.10), e, (1, .86, .62))
-    s = g.node('AddShader', {0: s, 1: g.node('Emission', {0: e, 1: t.max(0.0) ** 3.2 * 9 * glow})})
+    s = g.node('AddShader', {0: s, 1: g.node('Emission', {0: e, 1: t.max(0.0) ** 3.2 * 9 * glow * (1 - g.node('LightPath', out=3) * .93)})})
     return finish(m, g, s)
 
 def rock_mat(name='Rock', scale=1.0, snow_from=.62, soft=.16, far=False):
