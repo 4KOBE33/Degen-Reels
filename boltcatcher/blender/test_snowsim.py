@@ -7,7 +7,7 @@ def at(s, f, x, y): return float(s.sample(f, x, y))
 
 def test_step_presses_and_raises_a_rim():
     s = SnowField((20, 20), .1); m = s.total(); s.step((10, 10), (1, 0)); D = s.depth
-    deep = 4.5 - at(s, D, 10.8, 10); assert 1.2 < deep < 2.0 and at(s, s.pack, 10.8, 10) > .1, deep    # 12-20 cm, floor pressed firm
+    deep = 4.5 - at(s, D, 10.8, 10); assert 1.2 < deep < 2.0 and at(s, s.pack, 10.8, 10) > .3, deep    # 12-20 cm, floor pressed firm
     assert D.max() > 4.5 + .1                                    # rim stands above the old surface
     ring = [D[int((10 + 1.0 * np.sin(a)) * 10), int((10 + 1.0 * np.cos(a)) * 10)] for a in np.linspace(-.7, .7, 15)]
     assert np.std(ring) > .02                                     # and it is uneven
@@ -15,13 +15,21 @@ def test_step_presses_and_raises_a_rim():
     up = np.maximum(D - 4.5, 0); assert up[(s.X > 11.7)].sum() > 1.5 * up[(s.X < 8.6)].sum()    # most spoil lies ahead of the toe
     near(s.total(), m, 1e-4); assert s.volume() < 20 * 20 * 4.5    # same snow, squeezed smaller
 
+def test_print_is_boot_shaped_with_leaning_walls():
+    s = SnowField((12, 12), .05); s.step((6, 6), (1, 0)); D = 4.5 - s.depth; width = lambda u: (D[int((6 + u) / .05)] > .8 * D.max()).sum() * .05
+    assert width(-.28) < width(-.95) < width(.8), (width(-.95), width(-.28), width(.8))      # arch < heel < toe
+    i = int(6.4 / .05); g = np.abs(np.diff(s.depth[i])) / .05; j = np.nonzero(D[i] > .8 * D.max())[0]; assert D.max() < 2.0
+    a, b = D[i][:j[0]], D[i][j[-1]:][::-1]; run = [((e > .15 * D.max()) & (e < .8 * D.max())).sum() * .05 for e in (a, b)]; slope = np.degrees(np.arctan(.65 * D.max() / np.array(run)))
+    assert 55 < max(slope) < 80 and min(slope) < max(slope) - 5, slope                                                  # one side stands, the other has slumped
+
 def test_heavier_sinks_deeper_and_trail_packs():
     a = SnowField((12, 12)).step((6, 6), (1, 0), .6); b = SnowField((12, 12)).step((6, 6), (1, 0), 1.6); assert b > a
     s = SnowField((12, 12)); sinks = [s.step((6, 6), (1, 0)) for _ in range(5)]; assert sinks[-1] < sinks[0] * .6
 
 def test_shot_digs_throws_and_melts():
     s = SnowField((40, 40), .1); m, v = s.total(), s.depth.copy(); r = s.shoot((20, 20, 0), (1, 0, -1), 1); R = r['radius']
-    assert at(s, s.depth, 20.4, 20) < 1.6 and s.heat.max() > .9
+    i = np.argmin(s.depth); x, y = s.X.flat[i], s.Y.flat[i]; assert s.depth.min() < 1.6 and s.heat.max() > .9 and 20.2 < x < 20 + .8 * R and abs(y - 20) < .5 * R     # deepest where the bolt burned in: ahead of the impact, inside the bowl
+    top = SnowField((40, 40), .1); top.shoot((20, 20, 0), (0, 0, -1), 1); assert at(top, top.depth, 20, 20) < 1.6                                                    # straight down: deepest in the middle
     far = np.hypot(s.X - 20, s.Y - 20) > 1.6 * R; assert (s.depth - v)[far].sum() > 0           # material landed around it
     fwd, back = (s.X > 20 + 1.6 * R), (s.X < 20 - 1.6 * R); assert (s.depth - v)[fwd].sum() > (s.depth - v)[back].sum()
     near(s.total() + s.lost, m, 1e-4); assert 0 < s.lost < .35 * (r['thrown'] + r['melted'])

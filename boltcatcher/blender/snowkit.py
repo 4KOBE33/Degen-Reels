@@ -182,16 +182,17 @@ def snow_mat(name='Snow', near=True, sss=.0, scale=.5, sparkle=.10, glow=1.0):
     """Reads the simulation from mesh attributes (pack, ice, heat, rough, wet) and the terrain's own (crust, grain, dirt)."""
     m, g = material(name); p = g.pos(); pack, ice, heat, rough, wet, crust, gr, dirt = (g.attr(a) for a in ('pack', 'ice', 'heat', 'rough', 'wet', 'crust', 'grain', 'dirt'))
     fine = g.noise(p, 9 if near else .35, 6, .68); grain = g.noise(p, 46, 3, .7); broad = g.noise(p, .11, 5)
-    h = fine * (.10 + rough * 1.1 + gr * .45) + (grain * (.04 + gr * .30 + rough * .2) if near else 0)
+    sugar = g.noise(p, 30, 3, .6)      # blown grains, 2-4 mm
+    h = fine * (.09 + rough * .9) + ((grain * (.04 + rough * .2) + sugar * gr * .20) if near else 0)
     nrm = g.bump(h, .7, .028 if near else 1.2)
     col = g.mix(broad.step(.3, .7), (.86, .885, .92), (.93, .935, .94)); col = g.mix(pack * .45, col, (.76, .82, .89)); col = g.mix(crust * .30, col, (.80, .86, .92))
-    col = g.mix((dirt * (fine * .7 + broad * .7)).clip(), col, (.27, .235, .21))
+    col = g.mix((dirt * (.45 + fine * .5 + broad * .3)).clip(), col, (.31, .31, .32))
     snow = snow_bsdf(g, nrm, sss=sss, scale=scale, sparkle=sparkle, base=col, rough=.62)
     if near: snow = g.shade(crust * .16, snow, g.node('BsdfGlossy', {'Color': (.9, .94, 1), 'Roughness': .34, 'Normal': nrm}))
     # Glaze: melted in a blink and frozen again. Grey-blue, bubbly, with runs down the wall.
-    runs = g.noise(g.vm('MULTIPLY', p, (6.5, 6.5, .9)), 1, 5, .6, .6); milk = g.noise(p, 1.3, 6, .6); icen = g.bump(runs * .8 + g.noise(p, 5, 3) * .25, .45, .07)
-    gc = g.mix(milk.step(.35, .70), (.20, .29, .345), (.52, .61, .66)); gc = g.mix(runs.step(.55, .75) * .5, gc, (.70, .76, .79))
-    glass = g.node('BsdfPrincipled', {'Base Color': gc, 'Roughness': milk.step(.3, .7, .05, .20), 'IOR': 1.31, 'Normal': icen, 'Coat Weight': .35, 'Coat Roughness': .04, 'Subsurface Weight': sss * .6, 'Subsurface Radius': (.4, .8, 1.0), 'Subsurface Scale': scale * 1.6})
+    runs = g.noise(p, .9, 4, .5, .4); milk = g.noise(p, 1.3, 6, .6); icen = g.bump(runs * .6 + g.noise(p, 4, 2, .4) * .12, .30, .06)
+    gc = g.mix(milk.step(.35, .70), (.13, .235, .31), (.42, .56, .64)); gc = g.mix((1 - ice.step(.45, .9)) * .8, gc, (.60, .65, .68))
+    glass = g.node('BsdfPrincipled', {'Base Color': gc, 'Roughness': milk.step(.3, .7, .05, .17), 'IOR': 1.31, 'Normal': icen, 'Coat Weight': .35, 'Coat Roughness': .04, 'Subsurface Weight': sss * .6, 'Subsurface Radius': (.4, .8, 1.0), 'Subsurface Scale': scale * 1.6})
     s = g.shade((ice.step(.25, .8) + (fine - .5) * ice * (1 - ice) * 3).clip(), snow, glass)
     s = g.node('AddShader', {0: s, 1: g.node('Emission', {0: g.mix(milk.step(.35, .7), (.35, .55, .70), (.62, .80, .92)), 1: ice * (1 - heat * 2).clip() * .06})})      # sky light that has soaked through the ice
     # Meltwater: soaked snow goes dark and shiny before it freezes.
@@ -239,6 +240,13 @@ def painted(name, color, rust=.5, rough=.5, metallic=.2, snow=.55, scale=1.0, we
         b = g.shade(f, b, snow_bsdf(g, g.bump(mid + fine * .4, .7, .25 / scale), sparkle=.05))
     return finish(m, g, b)
 
+def fabric(name, color, snow=.5):
+    """Heavy quilted canvas: weave, faded folds, a wet dirty hem, frost on the shoulders."""
+    m, g = material(name); p = g.node('TexCoord', out=3); big = g.noise(p, .35, 5); fine = g.noise(p, 2.4, 6, .65); x, y, z = g.xyz(p); weave = g.noise(p, 26, 2, .5)
+    c = g.mix(big.step(.3, .7), tuple(k * .62 for k in color), color); c = g.mix(fine.step(.52, .75) * .4, c, tuple(min(1, k * 1.5 + .03) for k in color)); c = g.mix(z.step(6.2, 3.0) * fine.step(.3, .6) * .8, c, (.055, .05, .048))
+    nz = g.xyz(g.normal())[2]; f = (nz + (fine - .5) * .9).step(.92 - snow * .3, 1.12 - snow * .3) * z.step(9, 12); c = g.mix(f, c, (.80, .84, .89))
+    return finish(m, g, g.node('BsdfPrincipled', {'Base Color': c, 'Roughness': .9, 'Sheen Weight': .25, 'Normal': g.bump(weave * .4 + fine * .6, .5, .06)}))
+
 def emitter(name, color, strength):
     m, g = material(name); return finish(m, g, g.node('Emission', {0: color, 1: strength}))
 
@@ -250,7 +258,7 @@ def flake_mat(name='Flakes'):
 def streak_mat(name, color, density, scale=(5, 1.2), seed=0):
     """Powder thrown outward: combed along t, thick at the root, frayed at the tip."""
     m, g = material(name); s, t, r = g.attr('s'), g.attr('t'), g.attr('id'); n = g.noise(g.vec(s * scale[0] + r * 41, t * scale[1] + r * 7, r * 31 + seed), 1, 7, .66, .4); w = (s - .5).abs() * 2
-    a = (n + (1 - t) * .40 - .46 - w * w * .42).step(0, .42) * t.step(.02, .40) * t.step(1, .5) * w.step(1, .55) * density
+    a = (n + (1 - t) * .40 - .46 - w * w * .42).step(0, .42) * t.step(.02, .40) * t.step(1, .5) * (1 - w * w).max(0.0) ** 1.6 * density
     return finish(m, g, g.shade(a, g.node('BsdfTransparent'), g.node('Emission', {0: color, 1: 1.0})), False)
 
 def powder_mat(name='Powder', color=(.50, .54, .58), glow=(0, 0, 0), k=0):

@@ -4,6 +4,7 @@
 #   depth  how high the snow stands. density = mass / depth: .30 = fresh powder, .80 = trodden hard
 #   heat   0..1+ glow left by a bolt      wet    melted water waiting to refreeze     ice  0..1 glassy crust
 #   bond   0..1 grains pressed into each other, so walls beside a boot or a blast stand up without being dense
+#   firm   0..1 how hard the top ~12 cm is pressed. A boot crushes the layer right under it, not the whole snowpack evenly
 #   rough  0..1 how broken up the surface is (only used for looks: crumbs, clods, sparkle)
 import numpy as np
 
@@ -51,7 +52,7 @@ class SnowField:
         self.Y = (origin[1] + (np.arange(ny) + .5) * cell)[None].repeat(nx, 0).astype(np.float32)
         self.depth = np.full((nx, ny), depth, np.float32) if np.isscalar(depth) else np.array(depth, np.float32)
         self.mass = self.depth * LOOSE
-        self.heat, self.wet, self.ice, self.bond, self.rough = (np.zeros((nx, ny), np.float32) for _ in range(5))
+        self.heat, self.wet, self.ice, self.bond, self.firm, self.rough = (np.zeros((nx, ny), np.float32) for _ in range(6))
         self.lost = 0.0          # vapour and spray that left the world, in the same unit as total()
         self.count = 0
 
@@ -59,7 +60,9 @@ class SnowField:
     @property
     def density(self): return np.where(self.depth > 1e-4, self.mass / np.maximum(self.depth, 1e-4), LOOSE)
     @property
-    def pack(self): return np.clip((self.density - LOOSE) / (HARD - LOOSE), 0, 1)
+    def pack(self):
+        """What a foot or a shader meets: the hardness of the surface layer, or of the whole column if that is harder."""
+        return np.maximum(np.clip((self.density - LOOSE) / (HARD - LOOSE), 0, 1), self.firm)
     def total(self): return float((self.mass.sum(dtype=np.float64) + self.wet.sum(dtype=np.float64)) * self.cell ** 2)
     def volume(self): return float(self.depth.sum(dtype=np.float64) * self.cell ** 2)
 
@@ -101,16 +104,19 @@ class SnowField:
         rx, ry = X - pos[0], Y - pos[1]; u = rx * d[0] + ry * d[1]; v = (-rx * d[1] + ry * d[0]) * side
         # Snow tears rather than cuts, so the outline wobbles a little.
         tear = (noise(X * 2.2, Y * 2.2, sd) - .5) * .13 + (noise(X * 7, Y * 7, sd + 1) - .5) * .08
-        s = capsule(u, v + .10 * np.cos(u * 1.3), -1.02, .54, .88, .70)
+        # Outline of a winter boot, 33 cm: narrow heel, waisted arch, broad toe, bent slightly inward.
+        c = .10 * np.cos(u * 1.3) - .06; half = .50 + .20 * smooth(-.35, .75, u) - .13 * np.exp(-((u + .28) / .42) ** 2); s = np.maximum(capsule(u, v + c, -1.06, .50, .88, .70), np.abs(v + c) - half)
         h, rho = self.depth[w].copy(), self.density[w]; pack = self.pack[w]
         here = s < 0
         if not here.any(): return 0.0
         h0, p0 = float(np.median(h[here])), float(pack[here].mean())
-        sink = min(h0 * .45, 1.62 * weight ** .6) * (1 - .88 * p0)          # packed snow holds you up
+        sink = min(h0 * .45, 1.58 * weight ** .6) * (1 - .88 * p0)          # packed snow holds you up
         # Sole: heel strikes deepest, arch rides high, and bar lugs leave a tread.
-        lug = smooth(.05, .22, np.abs(((u + .30 * np.abs(v)) * 2.1) % 1 - .5)) * smooth(.0, -.14, s) * (np.abs(u + .12) > .20)
-        shape = 1 + .10 * smooth(-.5, -1.3, u) + .05 * smooth(.6, 1.4, u) - .10 * np.exp(-((u + .15) / .35) ** 2) - .07 * lug
-        press = smooth(.05, -.03, s + tear * .5) * sink * shape
+        lug = (.5 + .5 * np.cos((u + .22 * np.abs(v)) * 2 * np.pi / .42)) * smooth(-.04, -.20, s) * smooth(.10, .24, np.abs(u + .30))
+        shape = 1 + .07 * smooth(-.5, -1.0, u) + .03 * smooth(.6, 1.3, u) - .09 * np.exp(-((u + .28) / .30) ** 2) - .062 * lug
+        # The walls lean back 60-75 degrees; one side of every print has slumped further, down to a ramp of loose snow.
+        weak = 1 if _hash(np.array([sd]), np.array([7]), 3)[0] > .5 else -1; run = sink * (.30 + .24 * noise(X * 1.7, Y * 1.7, sd + 10) + .34 * smooth(-.1, .6, v * weak) * smooth(1.5, .3, np.abs(u - .1)))
+        wall = clamp01(1 - (s + tear * 1.3) / run); wall = np.where(s + tear * .4 < .0, 1, wall * (1 + .10 * np.sin(np.pi * wall)) .clip(0, 1)); press = np.minimum(wall, 1) * sink * np.where(s < .1, shape, 1)
         # Lifting the foot rakes a shallow furrow ahead of the toe; the heel scuffs one behind.
         toe = smooth(.26, -.20, capsule(u, v, 1.0, .52, 2.9, .26) + tear * 1.6) * smooth(3.3, 1.1, u) * .50
         heel = smooth(.22, -.16, capsule(u, v, -2.0, .26, -1.0, .40) + tear * 1.6) * smooth(-2.4, -1.1, u) * .26
@@ -121,18 +127,19 @@ class SnowField:
         dug = float(self._take(w, np.where(down > 0, shove, 0)).sum()); self.depth[w] = np.where(down > 0, floor, self.depth[w])
         dug += float(self._take(w, drag * rho).sum())
         # The walls next to the boot are pressed too, which is why they stand up straight.
-        self.bond[w] = np.maximum(self.bond[w], smooth(.75, .25, s) * .9)
+        self.bond[w] = np.maximum(self.bond[w], smooth(1.6, .7, s) * .9)
+        crush = clamp01((self.density[w] * (1 + .70 * down / 1.2) - LOOSE) / (HARD - LOOSE)); self.firm[w] = np.maximum(self.firm[w] * (down < .05), crush * smooth(.10, -.04, s))
         # Slabs: the crust round the hole cracks into plates; some sag towards the hole, and the cracks shed crumbs onto the floor.
-        wob = noise(X * 3, Y * 3, sd + 8) * .35; cell, edge = plates(X * .95 + sd + wob, Y * .95 - wob, sd + 6); near = smooth(1.05, .12, s) * (s > .03) * (1 - pack) * smooth(.46, .56, noise(X * .8, Y * .8, sd + 9))
+        wob = noise(X * 3, Y * 3, sd + 8) * .35; cell, edge = plates(X * .95 + sd + wob, Y * .95 - wob, sd + 6); near = smooth(1.7, .8, s) * (s > .55) * (1 - pack) * smooth(.46, .56, noise(X * .8, Y * .8, sd + 9))
         sag = near * np.where(cell > .50, (cell - .50) * 1.5, 0); self.depth[w] = np.maximum(self.depth[w] * (1 - .16 * sag), self.mass[w] / HARD)
-        crumbs = float(self._take(w, near * smooth(.055, .01, edge) * .10 * self.density[w]).sum()); chute = smooth(-.02, -.12, s) * smooth(-.55, -.12, s) * np.maximum(clamp01(noise(X * 2.4, Y * 2.4, sd + 7) - .42), 0)
+        crumbs = float(self._take(w, near * smooth(.055, .01, edge) * .10 * self.density[w]).sum()); chute = smooth(.45, .10, s) * smooth(-.35, -.02, s) * np.maximum(clamp01(noise(X * 2.4, Y * 2.4, sd + 7) - .42), 0)
         self._give(w, chute, crumbs, cap=.30)
         # The rim: most of the snow is thrown ahead of the toe, a little is squeezed up at the sides.
         clump = noise(X * 1.5, Y * 1.5, sd + 3) * .9 + noise(X * 4.5, Y * 4.5, sd + 4) * .7 + noise(X * 11, Y * 11, sd + 5) * .35 - .55
-        rim = smooth(.02, .14, s) * np.exp(-np.maximum(s, 0) / (.24 + .30 * smooth(.5, 1.7, u))) * np.maximum(clump, .03) * (.42 + 2.6 * smooth(.5, 1.7, u) + .20 * np.sign(v))
+        lip = s - run * .9; rim = smooth(.0, .16, lip) * np.exp(-np.maximum(lip, 0) / (.20 + .55 * smooth(.6, 1.8, u))) * np.maximum(clump, .03) * (.16 + 3.2 * smooth(.7, 1.9, u))
         rim *= 1 - .92 * smooth(.02, .12, drag)                     # the scuffs stay open
         self._give(w, rim, dug, cap=.42)
-        self.rough[w] = np.clip(np.where(s < -.05, self.rough[w] * .3, self.rough[w] + .55 * np.exp(-np.maximum(s, 0) / .8) + (drag > .03) * .3), 0, 1)
+        self.rough[w] = np.clip(np.where(s < -.05, self.rough[w] * .3, self.rough[w] + (.16 + .60 * smooth(.7, 1.9, u)) * np.exp(-np.maximum(s - run, 0) / .7) * (s > run * .5) + (drag > .03) * .22 + .34 * (s > .02) * (s < run)), 0, 1)
         self.ice[w] *= 1 - .7 * smooth(.05, -.05, s); return sink
 
     def shoot(self, pos, direction, energy=1.0):
@@ -143,12 +150,15 @@ class SnowField:
         rx, ry = X - pos[0], Y - pos[1]; f = d[:2] / flat if flat > 1e-3 else np.array([1.0, 0]); u = rx * f[0] + ry * f[1]; v = -rx * f[1] + ry * f[0]
         u = u - .25 * R * flat; r = np.hypot(u / (1 + .28 * flat), v); th = np.arctan2(v, u)
         # Lobed, torn outline. Noise is read round a circle so it closes on itself.
-        ring = noise(np.cos(th) * 1.8 + 9, np.sin(th) * 1.8 + 9, sd) - .5; ring2 = noise(X * 1.1, Y * 1.1, sd + 8) + .5 * noise(X * 2.7, Y * 2.7, sd + 9) - .75
-        q = r / (R * (1 + .42 * ring + .24 * ring2)); h0 = float(np.median(self.depth[w][r < R])) if (r < R).any() else 0
+        ring = noise(np.cos(th) * 1.8 + 9, np.sin(th) * 1.8 + 9, sd) - .5; ring2 = noise(X * .75, Y * .75, sd + 8) - .5
+        q = r / (R * (1 + .26 * ring + .06 * ring2)); h0 = float(np.median(self.depth[w][r < R])) if (r < R).any() else 0
         tough = 1 - .55 * float(self.pack[w][r < R].mean()) if (r < R).any() else 1
-        bowl = np.maximum(1 - q ** 5, 0) ** .75 * (.80 + .20 * np.maximum(1 - q * q, 0)) * min(1.05 * R * tough, h0 * .80)
+        bowl = np.maximum(1 - q ** 2.3, 0) ** .95 * min(1.05 * R * tough, h0 * .80)
         steps = 1 + .22 * (noise(X * 1.6, Y * 1.6, sd + 2) - .5) + .14 * (noise(X * 5, Y * 5, sd + 3) - .5)      # slabs breaking off the wall
-        bowl *= np.where(q < .30, 1, steps); core = smooth(.40, .10, q)
+        bowl *= np.where(q < .30, 1, 1 + (steps - 1) * .12)
+        # Meltwater and hot gas eat smooth hollows into the ice, meeting in soft edges.
+        for k, a in ((.85, .26), (1.9, .07)): bowl += a * smooth(0, .55, plates(X * k, Y * k, sd + 11)[1]) * smooth(1.0, .82, q) * smooth(.12, .35, q) * R * .55
+        qh = np.hypot(u - .82 * R * flat ** 3, v) / R; core = smooth(.40, .10, qh)      # a flat shot burns into the far wall, a steep one straight down
         rho = self.density[w]; bowl = np.minimum(bowl + core * .55 * R, self.depth[w] * .97); melt_part = core * .8
         dm = self._take(w, bowl * rho); melted = float((dm * melt_part).sum()); thrown = float(dm.sum()) - melted
         rim = smooth(.70, .92, q) * smooth(1.16, .98, q); ws = float(rim.sum()); self.wet[w] += dm * melt_part * .25 + (rim * (melted * .10 / ws) if ws else 0); self._lose(melted * (.65 if ws else .75))                  # some of the melt stays as water, the rest is steam
@@ -157,10 +167,10 @@ class SnowField:
         clod = np.maximum(noise(X * 1.3, Y * 1.3, sd + 5) + noise(X * 3.6, Y * 3.6, sd + 6) * .8 + noise(X * 9, Y * 9, sd + 7) * .4 - .75, .02)
         fall = np.where(q > .93, np.maximum(q, .93) ** -3.4, 0) * smooth(5, 3.2, r / R) * (1 + .8 * flat * np.cos(th))
         gone = .08 * thrown; self._lose(gone); self._give(w, fall * ray * clod, thrown - gone, .45, .75 * energy ** (1 / 3))
-        self.rough[w] = np.clip(self.rough[w] + smooth(3.4, .8, q) * .9, 0, 1) * (1 - core)
+        self.rough[w] = np.clip(self.rough[w] + smooth(3.4, .8, q) * .9, 0, 1) * (1 - core) * (1 - .9 * smooth(1.0, .8, q)); self.firm[w] *= q > 1
         # Shock hardens the bowl so its walls hold.
-        self.bond[w] = np.maximum(self.bond[w], smooth(1.35, 1.0, q) * .95); self.ice[w] = np.maximum(self.ice[w], smooth(1.06, .84, q + .5 * ring2) * .95)      # the flash glazes the walls
-        self.heat[w] = np.maximum(self.heat[w], 1.15 * energy ** .25 * np.exp(-(q / .30) ** 2.2))
+        self.bond[w] = np.maximum(self.bond[w], smooth(1.35, 1.0, q) * .95); self.ice[w] = np.maximum(self.ice[w], smooth(1.02, .88, q + .10 * ring2) * .95)      # the flash glazes the walls
+        self.heat[w] = np.maximum(self.heat[w], 1.15 * energy ** .25 * np.exp(-(qh / .30) ** 2.2))
         return {'radius': R, 'thrown': thrown * self.cell ** 2, 'melted': melted * self.cell ** 2}
 
     # ---- time ----
@@ -207,7 +217,7 @@ class SnowField:
         src = bare * (1 - self.pack) * (1 - self.ice); src *= need / max(float(src.sum()), 1e-9)
         src = np.minimum(src, self.mass * .02 * min(dt, 5)); got = float(src.sum()); w = (slice(None),) * 2
         self._take(w, src); dm = want * (got / need); self.mass += dm; self.depth += dm / LOOSE      # nothing is created
-        fill = np.clip(dm / .03, 0, 1); self.rough *= (1 - fill) * np.exp(-dt * speed * .0004); self.ice *= 1 - fill; self.bond *= 1 - fill
+        fill = np.clip(dm / .03, 0, 1); self.rough *= (1 - fill) * np.exp(-dt * speed * .0004); self.ice *= 1 - fill; self.bond *= 1 - fill; self.firm *= 1 - fill
 
     # ---- gameplay ----
     def walk_speed(self, pos):

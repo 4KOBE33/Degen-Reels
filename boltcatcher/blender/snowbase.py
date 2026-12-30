@@ -1,10 +1,11 @@
 # Things people left on Skarn: the bored-out mining station "Deepcut 9" and the wreck of the ore hauler. All original designs, all built from code.
 import math, random
+import bpy
 import numpy as np
 from mathutils import Vector
 import kit
 from kit import plate, tube, wire, add, group
-from snowkit import snow_plain, painted, emitter, mesh, grid, noise, smooth, fbm
+from snowkit import snow_plain, fabric, painted, emitter, mesh, grid, noise, smooth, fbm
 
 # kit's lights ignore the group being built, so hang them off it here.
 def area(*a, **k): o = kit.area(*a, **k); o.parent = kit.parent; o.visible_camera = False; return o
@@ -12,7 +13,7 @@ def point(*a, **k): o = kit.point(*a, **k); o.parent = kit.parent; o.visible_cam
 
 M = {}
 def mats():
-    M.clear(); M.update(CAP=snow_plain(),
+    M.clear(); M.update(CAP=snow_plain(), RUST=fabric('CoatRust', (.33, .105, .035)), PINE=fabric('CoatPine', (.05, .135, .125)), UMBER=fabric('CoatUmber', (.27, .17, .065)), TROUSER=fabric('Trouser', (.075, .072, .078), 0), LEATHER=fabric('BootHide', (.085, .052, .034), 0), GLOVE=fabric('Mitten', (.11, .068, .040), 0), SCARF=fabric('Scarf', (.30, .27, .22), .3), CANVAS=fabric('Canvas', (.16, .145, .105), .8), FUR=fabric('Ruff', (.34, .29, .24), .8), VOID=emitter('Void', (.004, .004, .005), 1), GOGGLE=painted('Goggle', (.05, .03, .01), 0, .12, 1, 0, frost=0),
         
         IRON=painted('Iron', (.060, .064, .070), .55, .55, .5, .5), OCHRE=painted('Ochre', (.34, .155, .028), .55, .55, .1, .5), DARK=painted('DarkIron', (.022, .024, .028), .35, .6, .4, .45),
         GREY=painted('Grey', (.17, .185, .20), .6, .6, .15, .55), TEAL=painted('Teal', (.035, .115, .125), .6, .55, .1, .55), INNER=painted('Inner', (.10, .085, .07), .5, .6, .2, 0, frost=0),
@@ -158,21 +159,70 @@ def capline(p0, p1, r, h, seed=0):
     p0, p1 = Vector(p0), Vector(p1); d = p1 - p0; L = d.length; n = int(L * 1.2) + 2; s = d.cross(Vector((0, 0, 1))).normalized(); T, A = np.meshgrid(np.linspace(0, 1, n), np.linspace(-1, 1, 9), indexing='ij'); on = smooth(.36, .50, noise(T * L / 11 + seed * 3.7, T * 0 + .5, seed)) * smooth(0, .02, T) * smooth(1, .98, T); g = r * .95
     Y = A * g * (.55 + .45 * on); Z = np.sqrt(np.maximum(r * r - Y * Y, 0)) - .12 + on * h * np.sqrt(np.clip(1 - A * A, 0, 1)) * (.7 + .8 * noise(T * L / 4, T * 0, seed + 5)); grid('CapLine', p0.x + d.x * T + s.x * Y, p0.y + d.y * T + s.y * Y, p0.z + d.z * T + Z, M['CAP'])
 
-def person(x, y, z, rot=0, coat='CLOTH', stride=.5, seed=0, lamp=False, load=True):
-    """A Skarn miner, 1.8 m: long quilted storm coat, deep fur-edged hood, wrapped boots, tool roll on the back."""
-    group('Person', (x, y, z), (0, 0, rot)); rnd = random.Random(seed); D, C = M['DARK'], M[coat]
-    def loft(name, rings, mat, n=26, fold=.10):       # rings = (cx, cy, z, half depth, half width)
-        A = np.linspace(0, 2 * math.pi, n + 1); R = np.array(rings, float); zz = np.linspace(0, len(R) - 1, len(R) * 4); q = np.array([np.interp(zz, range(len(R)), R[:, k]) for k in range(5)]).T
-        f = 1 + fold * (noise(np.cos(A)[None] * 3 + seed, np.sin(A)[None] * 3 + q[:, 2:3] * .22, seed) - .5) * 2; X = q[:, 0:1] + q[:, 3:4] * np.cos(A) * f; Y = q[:, 1:2] + q[:, 4:5] * np.sin(A) * f; grid(name, X, Y, np.repeat(q[:, 2:3], n + 1, 1), mat, None, True)
-    s = 1.6 * stride
-    for k, u in ((-1, s), (1, -s)): loft('Leg', [(u * 1.0, k * .95, -.6, .75, .62), (u, k * .95, 1.2, .72, .62), (u * .9, k * .95, 3.6, .74, .66), (0, k * .85, 7.6, .9, .85)], D); tube('Boot', (u - .55, k * .95, .25), (u + .95, k * 1.0, .2), .62, D, 14, r1=.52, bevel=.2)
-    loft('Coat', [(-.1, 0, 4.0, 1.75, 2.05), (0, 0, 5.6, 1.55, 1.9), (0, 0, 8.4, 1.25, 1.65), (.05, 0, 10.2, 1.30, 1.80), (.1, 0, 12.8, 1.40, 2.20), (.15, 0, 14.1, 1.15, 1.95), (.25, 0, 14.9, .75, .95)], C)
-    loft('Hood', [(.2, 0, 14.0, 1.25, 1.35), (.35, 0, 15.2, 1.20, 1.20), (.40, 0, 16.6, 1.18, 1.10), (.20, 0, 17.7, .80, .72), (0, 0, 18.1, .15, .15)], C, fold=.05); tube('Fur', (1.15, 0, 15.9), (1.65, 0, 15.8), 1.12, M['WOOD'], 18, r1=1.0, inner=.72, bevel=.15); tube('FaceDark', (1.05, 0, 15.9), (1.2, 0, 15.9), .8, D, 16)
-    tube('Belt', (0, 0, 8.9), (0, 0, 9.5), 1.62, D, 20, bevel=.1)
-    for k in (-1, 1):
-        a = Vector((.1, k * 1.95, 13.4)); e = Vector((-.5 * k * stride + .3, k * 2.55, 10.4)); h = Vector((1.5 - .5 * k * stride, k * 2.2, 8.3)); wire('Sleeve', [tuple(a), tuple(a.lerp(e, .5)), tuple(e), tuple(e.lerp(h, .6)), tuple(h)], .72, C); tube('Mitt', h, h + (h - e).normalized() * 1.0, .58, D, 12, bevel=.2)
-        if lamp and k > 0: p = h + Vector((.4, 0, -1.6)); tube('HandLamp', p, p + Vector((0, 0, 1.2)), .5, M['LAMP'], 12, bevel=.1); point(tuple(p), 260, (1, .5, .18), .5)
-    if load: tube('Roll', (-1.75, -2.1, 12.6), (-1.75, 2.1, 12.9), .85, M['TEAL'], 18, bevel=.25); box('Pack', (-1.9, 0, 10.3), (1.6, 2.7, 3.6), D, .35)
+def flesh(name, segs, mat, voxel=.17, melt=5, fold=0, seed=0):
+    """Many tapered limbs melted into one skin. segs = (p0, p1, r0, r1[, flatten along x]). fold = depth of cloth creases."""
+    V, F = [], []; n = 18
+    for q in segs:
+        p0, p1, r0, r1 = Vector(q[0]), Vector(q[1]), q[2], q[3]; sx = q[4] if len(q) > 4 else 1; ax = (p1 - p0); L = ax.length or 1e-3; qd = ax.to_track_quat('Z', 'Y'); rings = [(-r0 * math.cos(a), r0 * math.sin(a)) for a in np.linspace(.12, math.pi / 2, 6)] + [(L + r1 * math.sin(a), r1 * math.cos(a)) for a in np.linspace(0, math.pi / 2 - .12, 6)]; b = len(V); c = (p0 + p1) / 2
+        for z, rad in rings:
+            for j in range(n): v = p0 + qd @ Vector((rad * math.cos(j * 2 * math.pi / n), rad * math.sin(j * 2 * math.pi / n), z)); V.append((c.x + (v.x - c.x) * sx, v.y, v.z))
+        k = len(rings); F += [(b + i * n + j, b + i * n + (j + 1) % n, b + (i + 1) * n + (j + 1) % n, b + (i + 1) * n + j) for i in range(k - 1) for j in range(n)] + [tuple(b + j for j in range(n - 1, -1, -1)), tuple(b + (k - 1) * n + j for j in range(n))]
+    o = add(name, V, F, mat, 0); m = o.modifiers.new('melt', 'REMESH'); m.mode = 'VOXEL'; m.voxel_size = voxel; m.use_smooth_shade = True; s = o.modifiers.new('soft', 'SMOOTH'); s.factor = .5; s.iterations = melt
+    bpy.context.view_layer.update(); me = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get())); o.modifiers.clear(); o.data = me
+    if not me.materials: me.materials.append(mat)
+    if fold:
+        c = np.empty(len(me.vertices) * 3, np.float32); nn = c.copy(); me.vertices.foreach_get('co', c); me.vertices.foreach_get('normal', nn); c = c.reshape(-1, 3); nn = nn.reshape(-1, 3); x, y, z = c.T; w = noise(x * .5 + z * .2, y * .5 - z * .25, seed) * 3.2
+        crease = np.abs(noise((x + y * .7) * .75 + w, z * .42 + w * .5, seed + 1) - .5) * 2; hang = np.abs(noise(np.arctan2(y, x) * 2.6 + w * .25, z * .10, seed + 2) - .5) * 2; f = crease * smooth(6, 10, z) + hang * smooth(10, 6, z) * 1.3; c = c + nn * ((np.sqrt(f + .02) - .55) * fold)[:, None]; me.vertices.foreach_set('co', c.ravel()); me.update()
+    me.polygons.foreach_set('use_smooth', np.ones(len(me.polygons), bool)); return o
+
+POSES = {   # hips (x, y, z), feet, knees, hands, elbows, head turn; x is forward, a side is -1 right / +1 left
+    'walk': dict(hip=(.1, 0, 8.6), lean=.7, foot=((-2.3, .9), (2.0, 0)), hand=((1.9, 9.4), (-.9, 8.6)), turn=0),
+    'stand': dict(hip=(0, .35, 8.8), lean=.25, foot=((.1, 0), (.9, 0)), hand=((1.6, 9.8), (.5, 8.5)), turn=.5),
+    'haul': dict(hip=(.5, 0, 8.0), lean=2.0, foot=((-2.7, .5), (1.6, 0)), hand=((-1.5, 9.0), (2.4, 10.4)), turn=-.2)}
+def person(x, y, z, rot=0, coat='RUST', pose='walk', seed=0, lamp=False, load=True):
+    """A Skarn miner, 1.8 m: quilted storm coat belted at the waist, scarf and deep hood, wrapped trousers, clumsy boots, rope and tool roll."""
+    group('Person', (x, y, z), (0, 0, rot)); rnd = random.Random(seed); C, T, B, GL = M[coat], M['TROUSER'], M['LEATHER'], M['GLOVE']; P = POSES[pose]; hx, hy, hz = P['hip']; ln = P['lean']
+    legs, boots, wraps = [], [], []
+    for k, (fx, fz) in zip((-1, 1), P['foot']):
+        h = Vector((hx, hy + k * .85, hz)); f = Vector((fx, k * (1.15 + .15 * rnd.random()), fz + 1.35)); mid = (h + f) / 2; L = (h - f).length; bend = math.sqrt(max(0, 4.05 ** 2 - (L / 2) ** 2)); kn = mid + Vector((bend + .25, k * .15, 0)); legs += [(h, kn, 1.10, .84), (kn, f + Vector((0, 0, .9)), .82, .74)]
+        pitch = .55 if fz > .3 else 0; hl = f + Vector((-.35, 0, -.75 + pitch * .5)); to = f + Vector((1.45, k * .18, -.95 - pitch * .9)); boots += [(f + Vector((0, 0, 1.5)), f + Vector((-.05, 0, 0)), .80, .72), (hl, to, .62, .56), (hl + Vector((0, 0, -.12)), to + Vector((0, 0, -.12)), .60, .55)]
+        for j in range(3): c = f + Vector((0, 0, .55 + j * .42)); wraps.append([tuple(c + Vector((.80 * math.cos(a), .80 * math.sin(a), .12 * math.sin(a + j)))) for a in np.linspace(0, 2 * math.pi, 12)])
+    flesh('Trousers', legs, T, .16, 4, .12, seed); flesh('Boots', boots, B, .10, 2)
+    for w in wraps: wire('BootWrap', w, .10, M['DARK'])
+    ch = Vector((hx + ln * .75, hy * .4, hz + 4.2)); nk = Vector((hx + ln, hy * .2, hz + 5.9)); hem = 3.4
+    body = [((hx - .15, hy, hz - hem + .5), (hx, hy, hz + .2), 1.75, 1.42, .86), ((hx - .5, hy - .75, hz - hem), (hx, hy - .4, hz), 1.12, 1.1), ((hx + .15, hy + .75, hz - hem + .1), (hx, hy + .4, hz), 1.15, 1.1), ((hx, hy, hz + .4), ch, 1.36, 1.55, .84), (ch + Vector((0, -1.15, .5)), ch + Vector((0, 1.15, .5)), 1.02, 1.02), (ch, nk, 1.35, .85)]; mitts = []; hands = []
+    for k, (ax_, az_) in zip((-1, 1), P['hand']):
+        s = ch + Vector((0, k * 1.55, .75)); h = Vector((ax_ + ln * .4, k * (1.9 + .25 * rnd.random()), az_)); d = h - s; L = d.length; mx = 5.4
+        if L > mx: h = s + d * mx / L; L = mx
+        el = (s + h) / 2 + Vector((-.95, k * .55, -.35)).normalized() * math.sqrt(max(.05, 2.85 ** 2 - (L / 2) ** 2)); body += [(s, el, .98, .80), (el, h, .80, .66)]; dr = (h - el).normalized(); mitts += [(h - dr * .1, h + dr * .75, .56, .50), (h + dr * .2, h + dr * .7 + Vector((.42, -k * .1, .1)), .26, .22)]; hands.append(h + dr * .8)
+    flesh('Coat', body, C, .16, 5, .34, seed + 3); flesh('Mitts', mitts, GL, .10, 2)
+    tn = P['turn']; hd = nk + Vector((.45, 0, 1.25)); fw = Vector((math.cos(tn), math.sin(tn), -.12)); flesh('Hood', [(hd - fw * .45, hd + fw * .35, 1.22, 1.12), (hd + Vector((-.3, 0, .5)), hd + fw * .3 + Vector((0, 0, .55)), .80, .85), (nk + Vector((0, 0, -.2)), hd, 1.15, 1.1)], C, .14, 4, .16, seed + 5)
+    flesh('Scarf', [(nk + Vector((.75 * math.cos(a), .95 * math.sin(a), .1)), nk + Vector((.75 * math.cos(a + .7), .95 * math.sin(a + .7), .14 * math.sin(a))), .46, .46) for a in np.linspace(0, 5.6, 9)] + [(nk + Vector((-.9, .5, 0)), nk + Vector((-1.9, .9, -1.9)), .36, .22)], M['SCARF'], .12, 3, .14, seed + 7)
+    fc = hd + fw * 1.35; qd = fw.to_track_quat('Z', 'Y'); rng = [fc + qd @ Vector((.86 * math.cos(a), .95 * math.sin(a), 0)) for a in np.linspace(0, 2 * math.pi, 20)]; flesh('Ruff', [(p, q, .27 + .08 * rnd.random(), .27) for p, q in zip(rng, rng[1:])], M['FUR'], .09, 1, .16, seed); tube('Face', fc - fw * .55, fc - fw * .25, .82, M['VOID'], 18, bevel=0); e = fc - fw * .16
+    for k in (-1, 1): p = e + qd @ Vector((k * .30, .05, 0)); tube('Goggle', p - fw * .1, p + fw * .12, .25, M['GOGGLE'], 14, bevel=.04)
+    wire('Belt', [(hx + 1.32 * math.cos(a), hy + 1.55 * math.sin(a), hz + .35) for a in np.linspace(0, 2 * math.pi, 24)], .17, B, False); box('Buckle', (hx + 1.42, hy, hz + .35), (.25, .7, .5), M['GREY'], .05)
+    flesh('Pouch', [((hx + .3, hy - 1.75, hz - .35), (hx + .3, hy - 1.75, hz + .1), .50, .46), ((hx - .7, hy + 1.6, hz - .3), (hx - .7, hy + 1.6, hz + .05), .46, .44)], B, .10, 2)
+    if load:
+        bk = ch + Vector((-1.75, 0, -.3)); flesh('Pack', [(bk + Vector((0, -.75, -1.3)), bk + Vector((0, -.75, 1.0)), .85, .75), (bk + Vector((0, .75, -1.3)), bk + Vector((0, .75, 1.0)), .85, .75)], M['CANVAS'], .14, 3, .16, seed + 9); flesh('Roll', [(bk + Vector((.1, -1.8, 1.85)), bk + Vector((.1, 1.8, 1.95)), .62, .62)], M['SCARF'], .12, 2, .12, seed)
+        for k in (-1, 1): wire('Strap', [tuple(bk + Vector((.3, k * .8, 1.1))), tuple(ch + Vector((.2, k * .85, 1.75))), tuple(ch + Vector((1.45, k * .9, .4))), tuple(ch + Vector((.4, k * 1.45, -1.6)))], .15, B)
+        wire('Rope', [tuple(bk + Vector((-.95 - .06 * (j % 3), .55 * math.cos(j * .7), -.2 + .75 * math.sin(j * .7)))) for j in range(28)], .09, M['WOOD'])
+    if lamp: p = hands[1] + Vector((0, 0, -1.6)); wire('LampBail', [tuple(hands[1]), tuple(hands[1] + Vector((.2, 0, -.5))), tuple(p + Vector((0, 0, 1.1)))], .05, M['GREY']); tube('HandLamp', p, p + Vector((0, 0, 1.0)), .42, M['LAMP'], 14, bevel=.1); tube('HandLampTop', p + Vector((0, 0, 1.0)), p + Vector((0, 0, 1.3)), .52, M['DARK'], 14, r1=.25, bevel=.05); point(tuple(p + Vector((.6, .5, 0))), 160, (1, .5, .18), .5)
+    kit.parent = None
+
+def ore_sled(x, y, z, rot):
+    """What made the ruts: a low sledge on two steel runners, half loaded."""
+    group('Sled', (x, y, z), (0, 2, rot)); D, O = M['DARK'], M['OCHRE']
+    for k in (-1, 1): wire('Runner', [(-9, k * 5.5, .1), (-4, k * 5.5, 0), (4, k * 5.5, 0), (8, k * 5.5, .3), (10.4, k * 5.5, 2.0), (10.8, k * 5.5, 3.6)], .42, D); [tube('SledLeg', (q, k * 5.5, 0), (q, k * 5.0, 2.6), .35, D, 8, bevel=0) for q in (-7, -1, 5)]
+    for i in range(6): box('SledSlat', (0, -4.6 + i * 1.84, 2.9), (18, 1.45, .5), M['WOOD'], .08)
+    box('SledBin', (-3.5, 0, 5.2), (9, 8, 4.2), O, .3); cap(9, 8, 1.1, 7.3, 4); wire('TowRope', [(10.6, -4, 3.2), (14, -1.5, 1.2), (19, 0, .3), (22, 1.5, .25)], .16, M['CABLE']); kit.parent = None
+
+def debris(place, n=16, seed=8):
+    """Hull plates shed along the crash path: place(i) returns (x, y, ground z, size)."""
+    rnd = random.Random(seed)
+    for i in range(n):
+        x, y, z, s = place(i, rnd); group('Shed', (x, y, z + s * .06), (rnd.uniform(-28, 28), rnd.uniform(-28, 28), rnd.uniform(0, 360))); w = s * rnd.uniform(.35, .75); pts = [(-s / 2, -w / 2), (s * rnd.uniform(.2, .5), -w * .5), (s / 2, w * rnd.uniform(0, .4)), (s * .1, w / 2), (-s * .42, w * rnd.uniform(.3, .5))]; t = s * .035
+        add('ShedPlate', [(a, b, -t + .08 * abs(a)) for a, b in pts] + [(a, b, t + .08 * abs(a)) for a, b in pts], [(4, 3, 2, 1, 0), (5, 6, 7, 8, 9)] + [(j, (j + 1) % 5, (j + 1) % 5 + 5, j + 5) for j in range(5)], rnd.choice((M['IRON'], M['GREY'], M['OCHRE'])), .2, 2)
+        for q in (-.25, .1): tube('ShedRib', (s * q, -w * .4, t + .08 * abs(s * q)), (s * q, w * .38, t + .08 * abs(s * q)), s * .022, M['DARK'], 8, bevel=0)
     kit.parent = None
 
 def mast(x, y, z, h, seed, lean=0, dish=False):
