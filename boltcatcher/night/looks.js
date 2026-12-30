@@ -8,8 +8,8 @@ uniform float uT; uniform sampler2D uNoise;
 const vec3 SUN = vec3(${SUN.x.toFixed(4)}, ${SUN.y.toFixed(4)}, ${SUN.z.toFixed(4)});
 vec3 skyCol(vec3 d) {                 // night: a faint cold glow low in the sky, brighter under the moon, near black above
   float h = max(d.y, 0.), s = clamp(dot(normalize(d.xz + 1e-5), normalize(SUN.xz)) * .5 + .5, 0., 1.);
-  vec3 hor = mix(vec3(.0085, .0130, .0230), vec3(.022, .034, .054), pow(s, 3.)), mid = mix(vec3(.0040, .0072, .0155), vec3(.0075, .0135, .0270), s * s);
-  return mix(mix(hor, mid, smoothstep(0., .28, h)), vec3(.0018, .0032, .0085), smoothstep(.2, .9, h));
+  vec3 hor = mix(vec3(.0030, .0046, .0085), vec3(.0095, .0150, .0250), pow(s, 3.)), mid = mix(vec3(.0014, .0025, .0058), vec3(.0030, .0056, .0115), s * s);
+  return mix(mix(hor, mid, smoothstep(0., .28, h)), vec3(.0006, .0011, .0032), smoothstep(.2, .9, h));
 }
 vec4 tri(vec3 p, vec3 n) { vec3 w = pow(abs(n), vec3(4.)); w /= w.x + w.y + w.z; return texture2D(uNoise, p.zy) * w.x + texture2D(uNoise, p.xz) * w.y + texture2D(uNoise, p.xy) * w.z; }
 `;
@@ -34,7 +34,7 @@ export function sky() {
   return new THREE.Mesh(new THREE.SphereGeometry(3000, 48, 32), new THREE.ShaderMaterial({side: THREE.BackSide, depthWrite: false, fog: false, uniforms: {uT: U.uT, uNoise: U.uNoise}, vertexShader: 'varying vec3 vD; void main() { vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: `varying vec3 vD; ${COMMON}
   void main() { vec3 d = normalize(vD), c = skyCol(d); float s = clamp(dot(normalize(d.xz), normalize(SUN.xz)) * .5 + .5, 0., 1.), z = d.y;
     vec2 q = d.xz / max(z + .10, .03); q = vec2(dot(q, vec2(.36, .93)) * .035, dot(q, vec2(-.93, .36)) * .10) + uT * .00012; float n = texture2D(uNoise, q).r * .7 + texture2D(uNoise, q * 2.7).g * .3;
-    float f = smoothstep(.50, .68, n) * smoothstep(.015, .16, z) * smoothstep(.95, .4, z) * .7; c = mix(c, mix(vec3(.006, .009, .016), vec3(.030, .042, .062), s * s), f);
+    float f = smoothstep(.50, .68, n) * smoothstep(.015, .16, z) * smoothstep(.95, .4, z) * .7; c = mix(c, mix(vec3(.002, .003, .006), vec3(.012, .017, .026), s * s), f);
     float sd = dot(d, SUN); { vec3 g = d * 210., id = floor(g), r = fract(sin(vec3(dot(id, vec3(127.1, 311.7, 74.7)), dot(id, vec3(269.5, 183.3, 246.1)), dot(id, vec3(113.5, 271.9, 124.6)))) * 43758.5453); float b = step(.9965, r.x) * smoothstep(.42, .05, length(fract(g) - .5 - (r.yzx - .5) * .4)); c += mix(vec3(.7, .85, 1.2), vec3(1.2, .95, .75), r.y) * b * (.12 + 1.6 * pow(r.z, 7.)) * smoothstep(.03, .30, z) * (1. - f) * (.75 + .25 * sin(uT * (2. + 5. * r.y) + r.z * 40.)); }
     c += vec3(.05, .07, .10) * pow(max(sd, 0.), 24.) * .5 + vec3(.10, .13, .17) * pow(max(sd, 0.), 700.); { float m = smoothstep(.99952, .99962, sd); c = mix(c, vec3(.95, 1.05, 1.2) * (.55 + .7 * texture2D(uNoise, d.xy * 14.).r), m); }
     // Skarn's parent world: a banded giant with a thin tilted ring
@@ -42,7 +42,7 @@ export function sky() {
     float u = dot(d, r2) / R, v = dot(d, u2) / R, rr = u * u + v * v, front = step(.5, dot(d, ctr)), ins = smoothstep(1.0, .975, rr), nz = sqrt(max(1. - rr, 0.));
     float lit = smoothstep(-.05, .95, dot(vec3(u, v, nz), normalize(vec3(-.8, .3, .42)))), band = mix(.55, 1.1, smoothstep(.35, .65, texture2D(uNoise, vec2(u * .02, v * .16 + nz * .015)).r));
     float rg = sqrt(u * u + v * v / .0289), gap = mix(.45, 1., smoothstep(.4, .6, texture2D(uNoise, vec2(rg * .22, .3)).r)), ring = smoothstep(1.38, 1.44, rg) * smoothstep(2.25, 2.12, rg) * gap * (1. - ins * step(0., v));
-    float veil = smoothstep(.02, .30, z) * front; c = mix(c, vec3(.030, .040, .062) * lit * band + c * .5, ins * veil * .85); c = mix(c, vec3(.052, .062, .082), ring * veil * .55);
+    float veil = smoothstep(.02, .30, z) * front; c = mix(c, vec3(.016, .022, .036) * lit * band + c * .5, ins * veil * .85); c = mix(c, vec3(.026, .032, .044), ring * veil * .55);
     if (d.y < 0.) c = mix(c, vec3(.012, .017, .028), smoothstep(0., -.08, d.y)); gl_FragColor = vec4(c, 1.); }`}));
 }
 
