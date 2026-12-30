@@ -124,10 +124,11 @@ export class SnowField {
   blast(x, z, R = 1.12) { const a = Math.random() * 6.283; const t = cast(1, this.shots = (this.shots || 0) + 1), w = this._win(x, z, R * t.ext), out = {radius: R, thrown: 1.3 * R * R}; if (!this.inside(x, z, R * t.ext + .1)) return out;
     const m = 6, h = Math.ceil((w[3] - w[1]) / m / 2) * 2; for (const i of [2, 3, 1, 4, 0, 5]) { const b = [w[0], w[1] + i * h, w[2], Math.min(w[3], w[1] + i * h + h)]; if (b[3] > b[1]) this.jobs.push([t, x, z, Math.cos(a), Math.sin(a), R, Math.min(this.depth, .45), 0, 1, 1, 0, b]) } this.wait = 1; return out }
   /** A charge's hole is pressed in strips, middle first, one or two a frame. */
-  work(k = 1) { if (this.wait) { this.wait = 0; return } while (k-- && this.jobs.length) this._press(...this.jobs.shift()) }
+  work(k = 1) { if (this.wait) { this.wait = 0; return } while (k-- && this.jobs.length) { const j = this.jobs.shift(); typeof j === 'function' ? j() : this._press(...j) } }
   /** Many boots on one spot: the edges break down and it becomes a lumpy path. */
-  churn(x, z, r, k = .5) {
-    if (!this.inside(x, z, 1)) return; const w = this._win(x, z, r), n = this.n, K = this.k, d = this.dh, o = 2; for (let j = w[1]; j < w[3]; j++) { const J = (j & K) * n, U_ = (j - o & K) * n, D = (j + o & K) * n; for (let i = w[0]; i < w[2]; i++) { const u = this.ox + (i + .5) * this.cell - x, v = this.oz + (j + .5) * this.cell - z, q = (u * u + v * v) / (r * r); if (q >= 1) continue; const I = i & K, a = (d[U_ + I] + d[D + I] + d[J + (i - o & K)] + d[J + (i + o & K)]) * .25; d[J + I] += (a - d[J + I]) * k * (1 - q) } }
+  churn(x, z, r, k = .5) { if (!this.inside(x, z, 1)) return; const W = this._win(x, z, r), m = Math.max(1, Math.ceil(r / .7)), h = Math.ceil((W[3] - W[1]) / m); if (m < 3) this._churn(x, z, r, k, W); else for (let i = 0; i < m; i++) { const b = [W[0], W[1] + i * h, W[2], Math.min(W[3], W[1] + i * h + h)]; if (b[3] > b[1]) this.jobs.push(() => { if (this.inside(x, z, 1)) this._churn(x, z, r, k, b) }) } }
+  _churn(x, z, r, k, w) {
+    const n = this.n, K = this.k, d = this.dh, o = 2; for (let j = w[1]; j < w[3]; j++) { const J = (j & K) * n, U_ = (j - o & K) * n, D = (j + o & K) * n; for (let i = w[0]; i < w[2]; i++) { const u = this.ox + (i + .5) * this.cell - x, v = this.oz + (j + .5) * this.cell - z, q = (u * u + v * v) / (r * r); if (q >= 1) continue; const I = i & K, a = (d[U_ + I] + d[D + I] + d[J + (i - o & K)] + d[J + (i + o & K)]) * .25; d[J + I] += (a - d[J + I]) * k * (1 - q) } }
     this._paint(w, (px, pz, q) => { const e = 1 - Math.hypot(px - x, pz - z) / r; if (e > 0) { this.at[q] = Math.max(this.at[q], 170 * Math.min(1, e * 2)); this.at[q + 1] = Math.max(this.at[q + 1], 120 * e) } }); this._touch(w);
   }
   /** Blood: drops and streaks thrown along (dx, dz), k = how much; pool = radius of a puddle that spreads instead. */
