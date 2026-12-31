@@ -1,0 +1,1 @@
+{"private": true, "type": "module", "scripts": {"test": "node test.mjs", "build": "esbuild board.src.mjs --bundle --platform=node --format=esm --outfile=fn/board.mjs"}, "devDependencies": {"@netlify/blobs": "11.1.15", "esbuild": "^0.25.0"}}

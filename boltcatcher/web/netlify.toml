@@ -4,4 +4,7 @@
 [build]
   command = "sh ../night/site.sh"
   publish = "dist"
-  ignore = "exit 1"
+  # A release costs credits, so the site is only rebuilt when boltcatcher/RELEASE changes, not at every push.
+  ignore = "test -n \"$CACHED_COMMIT_REF\" && test \"$CACHED_COMMIT_REF\" != \"$COMMIT_REF\" && git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- :/boltcatcher/RELEASE"
+[functions]
+  directory = "../api/fn"

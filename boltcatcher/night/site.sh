@@ -8,4 +8,4 @@ rm -f "$out"/*.test.* "$out"/package*.json
 for e in js json webp bin css woff2; do
   for f in "$here"/*.$e; do if [ -e "$f" ]; then cp "$f" "$out"/; fi; done
 done
-cp "$here"/index.html "$out"/
+cp "$here"/index.html "$here"/board.html "$out"/
