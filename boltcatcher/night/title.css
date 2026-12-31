@@ -124,3 +124,25 @@ body:not(.play):has(#pick:not([hidden])) #hud{visibility:hidden}
 @media(max-width:640px){#won{flex-direction:column;gap:12px}#best{flex:none;width:min(330px,100%)}}@media(prefers-reduced-motion:reduce){#foe.hit,#won svg{animation:none}}
 #orb:not(.off) b{top:calc(var(--r)*30px - 21px)}
 #menu:not([data-at=title]) #times{display:none}#menu #post{display:block;margin:0 0 8px;padding:4px 2px;font:700 23px/1.2 "Saira Condensed",sans-serif;color:#fff;background:none;border:0;border-bottom:2px solid var(--hot)}#menu #post[hidden]{display:none}#menu #post:hover,#menu #post:focus-visible{color:var(--hot);outline:none}#menu #post:disabled{opacity:.6}#told{margin:0 0 6px;font-size:17px;color:#c9dbe7}#told:empty{display:none}#best input:disabled{opacity:1}
+
+/* ---- in play, quietly: small plain words, nothing between you and the dark */
+#hud :is(#say b,#wave,#task b,#power b,#foe b){color:#e4eff6;background:none;filter:none;text-shadow:0 0 2px #02060c,0 1px 6px #02060c;letter-spacing:.015em}
+#hud #top{top:16px;left:20px;font-size:15px}#hud #wave{font-size:25px}#hud #score{margin-top:2px}#hud #score b{font:700 15px/1.2 "Saira Condensed",sans-serif}#hud #score small{display:none}#hud #score i{width:92px;height:3px;margin:6px 0 0;clip-path:none}
+#hud #say,#hud #say.place{top:21%;font-size:17px}#hud #say b,#hud #say.place b{font-size:clamp(30px,5.4vh,40px)}#hud #say b::after,#hud #say.place b::after{display:none}
+#hud #task{width:min(230px,34vw);padding:1px 0 2px 11px;font-size:15px;line-height:1.25;background:none;clip-path:none;text-shadow:0 0 2px #02060c,0 1px 5px #02060c}#hud #task::before{width:2px}#hud #task b{font-size:18px;margin:0 0 1px}#task .pips{margin-top:6px}#task .pips i{flex-basis:16px;height:5px}#task .fill{height:5px;margin-top:7px}#task .fill em{display:none}
+#hud #power{font-size:15px}#hud #power b,#hud #power.hold b{font-size:18px;background:none;color:#a8efe5}#hud #power.hold{font-size:28px}
+#hud .tip{font-size:14px;font-weight:500}#hud .tip b{font-size:16px}#cross p{font-size:16px;padding:3px 12px 4px!important}#hud #lighttext{font-size:16px}#hud #warn b{font-size:19px}
+#hud #foe{top:16px;width:min(330px,36vw)}#hud #foe b{font-size:20px;color:#e4eff6}#foe .life{height:7px;padding:1px}#foe u{margin-top:6px}#foe u i{width:7px;height:7px}
+#hud #dial{transform:scale(.8);transform-origin:0 100%}
+#orb b{left:-14px;top:-14px;min-width:28px;height:28px;font-size:19px;opacity:.75;box-shadow:0 0 0 2px #03100fb0}#orb:not(.off) b{top:calc(var(--r)*22px - 14px)}#orb i{--d:calc(var(--r)*44px);border-width:2px;box-shadow:0 0 0 1px #03100f80;opacity:.6}#orb.now b{opacity:1;background:#fff;box-shadow:0 0 0 2px #03100fb0,0 0 16px #7ff3e6}#orb.now i{opacity:1;border-width:3px;border-color:#fff;box-shadow:0 0 12px #7ff3e6}#orb.off i{--d:48px}#orb.off.now i{border-color:#fff transparent transparent}
+#menu[data-at=won] h1{font-size:clamp(38px,8.4vh,68px)}#won time{font-size:clamp(44px,9vh,62px)}
+.touch #hud #wave{font-size:22px}.touch #hud #task{width:min(190px,40vw);font-size:14px}.touch #hud #task b{font-size:17px}
+
+#hud #say.place{top:auto;bottom:138px;left:22px;right:auto;text-align:left;font-size:14px}#hud #say.place b{margin:0;padding:0;font-size:22px}#hud #say.place.on{animation-duration:2.6s}#hud #say.place.on b{animation:none}
+#hud #dial{transform:scale(.72)}
+
+#hud #score{font-size:0}#hud #score b,#hud #score small{display:none}#hud #score i{margin-top:7px}
+#hud #wave.beat{animation:beat 1.8s cubic-bezier(.2,.8,.2,1);transform-origin:0 0}@keyframes beat{0%,55%{transform:scale(1.7);opacity:1;color:#fff}}
+#hud #task span{overflow:hidden;animation:advice .7s 9s both}@keyframes advice{from{max-height:4em;opacity:1}to{max-height:0;opacity:0}}
+#hud #lighttext:empty{display:none}
+#hud #wave:empty~#score,#hud #wave:empty+*>i{display:none!important}

@@ -21,11 +21,11 @@ export function makeTorch(scene, U, touch) {
     /** How brightly a puff of snow at p is lit: moon, mine lamps, your beam. */
     at(p) { off.copy(p).sub(light.position); const l = Math.max(.4, off.length()), c = off.dot(d) / l, m = Math.hypot(p.x - 42, p.z); return .014 + .5 * Math.exp(-m / 9) + (c > .86 ? Math.min(.34, 3.4 / l) * (c - .86) / .14 * power : 0) }, toggle() { T.on = !T.on; return T.on },
     /** It hangs from the gun, so it lags a little behind quick turns. */
-    aim(cam, me, dt, level, near = 99) {
+    aim(cam, me, dt, level, near = 99, wall = 99) {
       T.dim = damp(T.dim, Math.min(1, Math.max(.62, near / 6)), 9, dt);        // your eyes adjust when something fills the beam
-      cam.getWorldQuaternion(want); if (first) { held.copy(want); first = false } else held.slerp(want, 1 - Math.exp(-22 * dt)); off.set(.17 * (1 - .8 * (me.ads || 0)), -.20, -.30).applyQuaternion(want); at.copy(cam.position).add(off); d.set(0, .012, -1).applyQuaternion(held);
-      power = damp(power, T.on ? 1 : 0, 40, dt); const t = U.uT.value, low = T.charge < .2 ? .55 + .45 * Math.min(1, Math.abs(Math.sin(t * 9) + Math.sin(t * 23.7) * .8) * 2) : 1; light.intensity = POWER * power * low * T.dim; light.position.copy(at); light.target.position.copy(at).addScaledVector(d, 10); light.target.updateMatrixWorld();
-      light.castShadow = level > 0; light.shadow.radius = level > 1 ? 3 : 2; beam.position.copy(at); beam.quaternion.copy(held); beam.visible = power > .02; beam.material.uniforms.uOn.value = power * low;
+      cam.getWorldQuaternion(want); if (first) { held.copy(want); first = false } else held.slerp(want, 1 - Math.exp(-22 * dt)); T.out = damp(T.out ?? 1, Math.min(1, Math.max(0, (wall - .7) / 2)), 10, dt); off.set(.17 * (1 - .8 * (me.ads || 0)) * T.out, -.20 * T.out, .55 - .85 * T.out).applyQuaternion(want); at.copy(cam.position).add(off); d.set(0, .012, -1).applyQuaternion(held);
+      power = damp(power, T.on ? 1 : 0, 40, dt); const t = U.uT.value, low = T.charge < .2 ? .55 + .45 * Math.min(1, Math.abs(Math.sin(t * 9) + Math.sin(t * 23.7) * .8) * 2) : 1; light.intensity = POWER * power * low * T.dim * (.5 + .5 * T.out); light.position.copy(at); light.target.position.copy(at).addScaledVector(d, 10); light.target.updateMatrixWorld();
+      light.castShadow = level > 0; light.shadow.radius = level > 1 ? 3 : 2; beam.position.copy(at); beam.quaternion.copy(held); beam.visible = power > .02 && T.out > .6; beam.material.uniforms.uOn.value = power * low;
     }};
   return T;
 }
