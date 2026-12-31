@@ -42,7 +42,7 @@ function material(kind) {      // 0 rock close by, 1 rock far off, 2 ice
       // look into it: two sheets of old cracks and cloud lying below the face
       vec3 R = refract(V0, N0, .76); vec4 q = tri(vW * vec3(.55, .30, .55) + R * .11, N0), w = tri(vW * vec3(.21, .12, .21) + R * .16 + .37, N0);
       float ck = smoothstep(.09, .0, q.a + (a.r - .5) * .16) * smoothstep(.42, .66, w.g + (a.b - .5) * .3), cl = smoothstep(.34, .82, w.r * .6 + q.g * .5), vein = smoothstep(.055, .0, w.a);
-      c = mix(vec3(.006, .034, .046), vec3(.030, .135, .160), cl); c = mix(c, vec3(.16, .36, .41), ck * .26 + vein * .36); c = mix(c, vec3(.42, .62, .67), smoothstep(.45, 1., thin + (g.r - .5) * .2) * .55);
+      c = mix(vec3(.006, .034, .046), vec3(.030, .135, .160), cl); c = mix(c, vec3(.16, .36, .41), ck * .50 + vein * .55); c = mix(c, vec3(.50, .74, .80), smoothstep(.40, .95, thin + (g.r - .5) * .2) * .80); c *= .75 + .7 * pow(1. - abs(dot(N0, V0)), 2.);
       // frost: the weather side, the thin edges, the bottom third. The rest stays clear and dark
       float side = dot(N0, normalize(vec3(-.42, .20, -.88)))      /* the drifts trail away from the same wind */, fine = g.b * .55 + texture2D(uNoise, vW.xy * 2.3 + vW.z * 1.7).b * .45, up = clamp(vA.w, 0., 1.), wind = smoothstep(.42, 1.05, side + (w.g - .5) * 1.1 + (a.r - .5) * .5) * .60, rim = smoothstep(.62, .98, thin + (g.r - .5) * .6) * .5, low = smoothstep(.27, .0, up + (w.r - .5) * .55 + (a.g - .5) * .35) * .74, fr = max(max(wind, rim), max(low, smoothstep(.55, .85, N0.y + (a.g - .5) * .3) * .85));
       fr *= smoothstep(.08, .86, fr * .95 + (fine - .5) * 1.2 + (g.r - .5) * .4);

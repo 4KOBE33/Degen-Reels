@@ -85,10 +85,10 @@ export function snow(M) {
         float a = texture2D(uNoise, w * vec2(.03, .08) + .77).g, b = texture2D(uNoise, w * vec2(.21, .30) + .63).b, far = mix(.12, 1., fade * fade * fade);
         gRidge = (1. - gPow) * (1. - gCrust * .7) * .0017 * mix(.2, 1., fade * fade) * mix(.55, 1., fade) * smoothstep(.34, .58, a) * mix(.3, 1., smoothstep(.42, .62, b)) * gCalm; gRip = .0040 * gPow * gCalm * far * smoothstep(.36, .60, 1. - a); }
       float grit(vec2 p, float fade) { vec2 w = vec2(dot(p, vec2(.5, .866)), dot(p, vec2(-.866, .5))); w += (texture2D(uNoise, w * .012).rg - .5) * vec2(1., 1.5); float big = texture2D(uSoft, w * vec2(.035, .11)).r;
-        float h = (smoothstep(.36, .74, big) * mix(.024, .015, fade * fade) + (texture2D(uSoft, w * vec2(.32, .60)).r - .5) * mix(.0015, .005, fade * fade * fade) + (texture2D(uNoise, p * .085).g - .5) * mix(.012, .022, fade)) * gCalm;
-        if (gRidge > .00006) { float s1 = texture2D(uNoise, w * vec2(.085, .50) + .37).g; h += smoothstep(.50, .56, s1) * smoothstep(.86, .56, s1) * gRidge; }
+        float h = (smoothstep(.36, .74, big) * mix(.024, .015, fade * fade) + (texture2D(uSoft, p * vec2(.47, .53)).r - .5) * mix(.0015, .007, fade * fade * fade) + (texture2D(uNoise, p * .085).g - .5) * mix(.012, .022, fade)) * gCalm;
+        if (gRidge > .00006) { float s1 = texture2D(uNoise, w * vec2(.085, .50) + .37).g; h += smoothstep(.50, .56, s1) * smoothstep(.86, .56, s1) * gRidge * smoothstep(.40, .62, texture2D(uNoise, p * .043 + .29).b); }
         if (gRip > .0001) h += smoothstep(.34, .70, texture2D(uSoft, w * vec2(.13, .60) + big * .22).g) * gRip;
-        if (fade > .02) h += (texture2D(uNoise, p * 1.3).b - .5) * mix(.0036, .034, at.y) * (1. - at.z) * fade;
+        if (fade > .02) { vec2 z = vec2(p.x * .8 - p.y * .6, p.x * .6 + p.y * .8); float n1 = texture2D(uNoise, p * 1.3).b, n2 = texture2D(uNoise, z * .47 + .19).r, n3 = texture2D(uNoise, z * 2.9 + .4).g; h += (n1 - .5) * mix(.0036, .034, at.y) * (1. - at.z) * fade + (smoothstep(.36, .72, n2) * .0055 + smoothstep(.50, .72, n1 * .6 + n2 * .4) * .0018 + (n3 - .5) * .0016 * fade) * gCalm * fade; }
         if (at.y > .02) h += (texture2D(uNoise, p * .9).r - .5) * .05 * at.y * (1. - at.z) * fade;
         if (gCrust > .02) h += (smoothstep(.38, .60, texture2D(uNoise, p * .13 + .17).r) * .008 + smoothstep(.46, .70, texture2D(uNoise, p * .31 + .53).g) * .003 * fade) * gCrust * gCalm;
         if (gMelt > .01) h -= gMelt * .020 * (.7 + .6 * texture2D(uNoise, p * 1.7).r);
