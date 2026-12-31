@@ -146,3 +146,4 @@ body:not(.play):has(#pick:not([hidden])) #hud{visibility:hidden}
 #hud #task span{overflow:hidden;animation:advice .7s 9s both}@keyframes advice{from{max-height:4em;opacity:1}to{max-height:0;opacity:0}}
 #hud #lighttext:empty{display:none}
 #hud #wave:empty~#score,#hud #wave:empty+*>i{display:none!important}
+#cross p{top:205px;font-size:14px;background:none!important;text-shadow:0 0 3px #02060c,0 0 3px #02060c}
