@@ -49,9 +49,9 @@ export function makeScope(gun, U) {
         v += mix(vec3(.05, .015, .07), vec3(.01, .05, .06), l.y * .5 + .5) * smoothstep(.93, 1., r) * .07;
         { // the coating: a faint sheen that slides over the glass as the gun moves, and a bearing scale along the top
           float sh = smoothstep(.22, .0, abs(dot(l, vec2(.62, .78)) - .50 + uOff.x * 1.6 - uOff.y)) * smoothstep(.45, 1., r); v += mix(vec3(.010, .030, .042), vec3(.034, .012, .040), smoothstep(-.7, .7, l.x)) * sh * .9;
-          float up_ = 1.5708 - an; up_ = up_ > 3.1416 ? up_ - 6.2832 : up_; float deg = up_ * 34. + uYaw * 57.2958, s5 = abs(fract(deg / 5. + .5) - .5) * 5., s15 = abs(fract(deg / 15. + .5) - .5) * 15., big = step(s15, 2.4), px_ = uPix / .47 * 1.1, w5 = .10 + px_ * 24.;
-          float tk = smoothstep(w5, w5 * .45, s5) * smoothstep(.895, .888, r) * smoothstep(mix(.868, .845, big) - .006, mix(.868, .845, big), r) * smoothstep(.70, .50, abs(up_)); float nib = smoothstep(.030, .018, abs(up_) + max(0., r - .925) * .0 + max(0., (.955 - r)) * .55) * smoothstep(.955, .948, r) * smoothstep(.915, .922, r);
-          v = mix(v, vec3(1.35, .44, .06), clamp(tk * (.34 + .3 * big) + nib * .9, 0., 1.)); }
+          float up_ = 1.5708 - an; up_ = up_ > 3.1416 ? up_ - 6.2832 : up_; float deg = up_ * 34. + uYaw * 57.2958, s5 = abs(fract(deg / 5. + .5) - .5) * 5., s15 = abs(fract(deg / 15. + .5) - .5) * 15., big = step(s15, 2.4), px_ = uPix / .47 * 1.1, w5 = .28 + px_ * 24.;
+          float tk = smoothstep(w5, w5 * .45, s5) * smoothstep(.895, .888, r) * smoothstep(mix(.845, .785, big) - .006, mix(.845, .785, big), r) * smoothstep(.70, .50, abs(up_)); float nib = smoothstep(.030, .018, abs(up_) + max(0., r - .925) * .0 + max(0., (.955 - r)) * .55) * smoothstep(.955, .948, r) * smoothstep(.915, .922, r);
+          v = mix(v, vec3(1.35, .44, .06), clamp(tk * (.70 + .3 * big) + nib * .9, 0., 1.)); }
         // the mark: a dot, four short arcs that open with your spread, drop ticks
         vec2 m = p; float rr = length(m), ra = .050 * uGap, w = .0018, q = abs(mod(atan(m.y, m.x), 1.5708) - .7854); float arc_ = smoothstep(w + uPix, w - uPix * .3, abs(rr - ra)) * smoothstep(.44, .40, q);
         float dot_ = smoothstep(.0052 + uPix, .0052 - uPix * .3, rr), k = max(dot_, arc_); k = max(k, seg(m, vec2(-ra - .055, 0.), vec2(-ra - .012, 0.), w * .8)); k = max(k, seg(m, vec2(ra + .012, 0.), vec2(ra + .055, 0.), w * .8)); k = max(k, .8 * seg(m, vec2(-.012, -ra - .030), vec2(.012, -ra - .030), w * .8)); k = max(k, .6 * seg(m, vec2(-.007, -ra - .062), vec2(.007, -ra - .062), w * .8));

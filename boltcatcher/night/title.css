@@ -72,3 +72,38 @@ body:not(.play):has(#pick:not([hidden])) #hud{visibility:hidden}
 
 #task{background:radial-gradient(closest-side,rgba(3,6,10,.62),rgba(3,6,10,0));margin:-14px -22px;padding:14px 22px}#tip2 b{color:#ffc46b}#tip2 i{background:#ffb347;box-shadow:0 0 0 1.5px #100a04,0 0 12px #ffb34780}#tip2{font-size:19px}
 .tip{position:absolute;left:0;top:0;width:0;height:0;font-size:17px;line-height:1.15;text-align:center;white-space:nowrap;color:#e9f6e4;text-shadow:0 1px 4px #000,0 0 12px #000;transition:opacity .25s;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:flex-end}.tip b{color:#9dff70;font-weight:700}.tip i{order:3;margin-top:5px;width:11px;height:11px;background:#8dff5c;transform:rotate(45deg);box-shadow:0 0 0 1.5px #06100a,0 0 12px #8dff5c80;flex:none}.tip.l i{clip-path:polygon(0 100%,0 0,100% 100%)}.tip.r i{clip-path:polygon(0 0,100% 0,100% 100%)}.tip[hidden]{display:none}
+
+/* ---- in play: the same cut ice as the title */
+#hud{--ice:#e8f3fa;--hot:#ffb35c;--go:#8dff5c;--cut:0}
+#hud :is(#say b,#wave,#task b,#power b){font-family:"Big Shoulders","Arial Narrow",sans-serif;font-weight:900;line-height:.92;text-transform:uppercase;letter-spacing:.01em;color:transparent;background:linear-gradient(178deg,#fff 8%,#d6ebf7 38%,#86aec8 56%,#e2f2fb 63%,#a7c8dc 92%);-webkit-background-clip:text;background-clip:text;text-shadow:none;filter:drop-shadow(0 2px 0 #040a12d9) drop-shadow(0 0 7px #02060ce0)}
+#hud #say{top:25%;font-size:clamp(18px,2.1vw,24px);line-height:1.3;color:#e3eff7;text-shadow:0 0 3px #02060c,0 1px 10px #02060c}
+#hud #say b{display:block;width:fit-content;margin:0 auto;padding:0 .12em .06em;font-size:clamp(56px,12vh,108px)}
+#hud #say b::after{content:"";display:block;height:20px;margin:-2px 0 6px;background:url(frost.webp) 50% 100%/460px 22px repeat-x;border-bottom:1px solid #eaf6ff;-webkit-mask:linear-gradient(90deg,transparent,#000 22% 78%,transparent);mask:linear-gradient(90deg,transparent,#000 22% 78%,transparent)}
+#hud #say.place{top:25%}#hud #say.place b{font-size:clamp(38px,7.6vh,68px)}#hud #say.place b::after{height:13px;background-size:300px 14px}
+#hud #say.on{animation:s2 3.6s both}#hud #say.on b{animation:s3 .5s cubic-bezier(.16,.9,.25,1) both}#hud #say.on b::after{animation:s4 .8s .12s cubic-bezier(.2,.8,.2,1) both}
+@keyframes s2{0%{opacity:0}5%,80%{opacity:1}100%{opacity:0}}@keyframes s3{from{transform:scale(1.22);opacity:0}}@keyframes s4{from{clip-path:inset(0 50%)}to{clip-path:inset(0)}}
+#hud #top{top:16px;left:22px;font-size:19px;line-height:1.2;text-shadow:0 1px 4px #02060c}
+#hud #wave{width:fit-content;font-size:46px;padding-right:.06em}
+#hud #score{display:block;margin-top:5px;color:#dbe8f1}#score b{font:900 24px/1 "Big Shoulders","Arial Narrow",sans-serif;color:#fff}#score small{display:block;font-size:17px;color:#c3d5e2}
+#score i{display:block;width:158px;height:6px;margin:6px 0 4px;background:linear-gradient(90deg,#fff,#a8d3ec) 0/calc(var(--k)*100%) 100% no-repeat,#0a1520c4;clip-path:polygon(0 0,100% 0,97.5% 100%,1.5% 100%)}
+/* the mission: a slab of dark ice hung beside the map */
+#hud #task{width:min(292px,40vw);max-width:none;margin:0;padding:11px 18px 13px 20px;text-align:left;font-size:18px;line-height:1.25;color:#e3eff7;text-shadow:0 1px 3px #02060c;background:linear-gradient(100deg,#0b1a27d9,#07101ab8 70%,#07101a80);clip-path:polygon(1.2% 0,38% 1.5%,99% 0,100% 58%,98.2% 100%,55% 98.4%,14% 100%,0 97%,.8% 44%)}
+#hud #task::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:linear-gradient(#c8ffae,var(--go))}
+#hud #task b{display:block;width:fit-content;font-size:27px;margin:0 0 4px}#task span{display:block;text-wrap:balance}
+#task .pips{display:flex;gap:5px;margin-top:9px}#task .pips i{flex:0 1 26px;height:11px;background:#d7ecf82e;clip-path:polygon(18% 0,100% 0,82% 100%,0 100%)}#task .pips i.on{background:linear-gradient(#e9ffe0,var(--go))}#task .pips i.just{animation:pip .45s cubic-bezier(.2,.9,.2,1)}@keyframes pip{0%{transform:scale(1.9);background:#fff}}
+#task .fill{position:relative;height:16px;margin-top:9px;background:linear-gradient(90deg,#e9ffe0,var(--go)) 0/calc(var(--k)*100%) 100% no-repeat,#d7ecf82e;clip-path:polygon(1.5% 0,100% 0,98.5% 100%,0 100%)}#task .fill em{position:absolute;right:8px;top:-1px;font:700 15px/18px "Saira Condensed",sans-serif;color:#fff;text-shadow:0 0 3px #02060c,0 0 3px #02060c}
+#hud #task.new{animation:tk2 .7s cubic-bezier(.16,.9,.25,1)}@keyframes tk2{from{transform:translateX(46px);opacity:0}}
+.touch #hud #task{width:min(230px,46vw);font-size:16px}.touch #hud #task b{font-size:22px}.touch #hud #wave{font-size:34px}
+/* what waits for you, and the markers out in the world */
+#hud #power{font-size:18px}#hud #power b{width:fit-content;margin-left:auto;font-size:25px;background-image:linear-gradient(178deg,#fff 8%,#bffaf1 38%,#4fc9bb 56%,#d5fff8 63%,#6fe3d6 92%)}#hud #power.hold{font:900 40px/1 "Big Shoulders",sans-serif}#hud #power.hold b{font-size:25px}
+#hud .tip{font-size:18px;font-weight:700;color:#eefbe8;text-shadow:0 0 3px #02060c,0 1px 8px #02060c}#hud .tip b{font:900 23px/1 "Big Shoulders","Arial Narrow",sans-serif;text-transform:uppercase;letter-spacing:.01em;color:#c9ffb0}#hud #tip2 b{color:#ffd9a0}
+#cross p{font:700 20px/1.25 "Saira Condensed",sans-serif;background:#07101ad0!important;border-radius:0!important;padding:4px 16px 5px!important;clip-path:polygon(4px 0,100% 0,calc(100% - 4px) 100%,0 100%)}
+#hud #lighttext{font:900 21px/1 "Big Shoulders","Arial Narrow",sans-serif;text-transform:uppercase;color:#ffd9a0}
+#hud #warn b{font:900 27px/1 "Big Shoulders","Arial Narrow",sans-serif;text-transform:uppercase}
+/* a bolt you can catch */
+#orb{position:absolute;left:0;top:0;width:0;height:0;--c:#7ff3e6}#orb b{position:absolute;left:-23px;top:-23px;min-width:46px;height:46px;display:grid;place-items:center;font:900 32px/1 "Big Shoulders","Arial Narrow",sans-serif;color:#03201d;background:linear-gradient(#e6fffb,var(--c));border-radius:50%;box-shadow:0 0 0 3px #03100fcc,0 0 26px #7ff3e6b0}
+#orb i{position:absolute;--d:calc(var(--r)*60px);left:calc(var(--d)/-2);top:calc(var(--d)/-2);width:var(--d);height:var(--d);border-radius:50%;border:3px solid #d9fffa;box-shadow:0 0 0 1.5px #03100f99,0 0 14px #7ff3e6}
+#hud:has(#orb:not([hidden])) .tip{opacity:.12!important}#cross .ring.due{opacity:0!important}
+#orb.off i{--d:66px;border-color:#d9fffa transparent transparent;border-radius:50%;transform:rotate(calc(var(--t) + 90deg)) }#orb[hidden]{display:none}.touch #orb b{font-size:22px}
+@media(max-height:480px),(max-width:560px){#hud #say b{font-size:52px}#hud #wave{font-size:32px}}
+@media(prefers-reduced-motion:reduce){#hud #say.on b,#hud #say.on b::after,#hud #task.new,#task .pips i.just{animation:none}}

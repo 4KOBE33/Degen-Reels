@@ -13,9 +13,9 @@ export const TUNE = {
   aimIn: .20, raise: .35,                      // seconds to aim, and how far up a running gun must be to fire
   ventTime: [.75, .35], ventLock: 1.5, zoneAt: .50, zone: .20, grace: .12, jam: .45,     // the sweet zone is .20 s wide
   boost: 3, boostDmg: 1.5, boostHeat: .5, boostGap: .85, boostSpread: .5,
-  open: .85, reopen: .24, rest: .40, catchBuffer: .12, catchCool: .22, catchCone: .1, catchReach: 1.6, catchPull: 10,      // raiders fire .17 s apart, so one good catch can take the whole burst
+  open: 1.3, reopen: .24, rest: .16, catchBuffer: .30, catchCool: .22, catchCone: .1, catchReach: 2.0, catchPull: 17,      // raiders fire .17 s apart, so one good catch can take the whole burst
   hold: .36, quick: .12, store: 3, chargeDmg: [3, 5, 8], splash: [1.9, 2.4, 2.9], chargeGap: .38,
-  easy: {zone: .28, jam: .30, open: 1.0, rest: .28}, duck: .34};      // easy = the same moves with me.assist on (trackpad). duck = how much a full crouch steadies the gun
+  easy: {zone: .28, jam: .30, open: 1.4, rest: .14}, duck: .34};      // easy = the same moves with me.assist on (trackpad). duck = how much a full crouch steadies the gun
 // Degrees each bolt pushes the view: right, up. It climbs for five bolts, then leans right, left, right. The same every time, so it can be learned.
 export const KICK = [[0, .50], [.03, .52], [-.04, .50], [.06, .46], [.13, .38], [.21, .30], [.27, .24], [.27, .20], [.18, .17], [-.03, .17], [-.19, .17], [-.28, .16], [-.31, .15], [-.27, .15], [-.14, .15], [.05, .15], [.19, .15], [.28, .15], [.31, .15], [.27, .15], [.14, .15], [-.05, .15]];
 
