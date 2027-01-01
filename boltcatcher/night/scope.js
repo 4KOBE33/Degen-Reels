@@ -2,18 +2,18 @@
 // While you aim, the view around the glass is drawn at half size and thrown out of focus, so aiming costs no more than not aiming.
 import * as THREE from 'three';
 import {TUNE, spread, zoneHeat} from './gunplay.js';
-export const ZOOM = 1.14, POWER = 2.1, REAR = -.0102, AXIS = .1122, SIDE = .005;          // the view round the glass; the view in it; where the glass sits on the gun, metres
+export const ZOOM = 1.05, POWER = 2.1, REAR = -.0102, AXIS = .1122, SIDE = .005;          // the view round the glass; the view in it; where the glass sits on the gun, metres
 const EYEVIEW = 40, R0 = .0228, FIELD = .67, clamp = (x, a, b) => Math.min(b, Math.max(a, x)), ss = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t) };
 /** View angle of the world, degrees, for a (0 hip, 1 scoped). */
 export const narrow = (deg, a) => 2 * Math.atan(Math.tan(deg * Math.PI / 360) / (1 + ((now.clear ? now.zoom * (1 + (boost - 1) * .6) : ZOOM) - 1) * a)) * 180 / Math.PI;
 /** The sights you can choose from. r: glass radius, metres; fill: how much of the height it takes; zoom: how much closer it looks; clear: nothing but plain glass, the world is seen straight through it. */
 export const SIGHTS = [
-  {id: 'ring', name: 'Ring', line: 'Open and clear, a small zoom', r: .0262, fill: .60, zoom: 1.35, clear: true, kind: 1, field: .67},
-  {id: 'wide', name: 'Wide', line: 'Big clean glass, one dot', r: .0288, fill: .80, zoom: 1.7, kind: 2, field: .88},
-  {id: 'field', name: 'Field', line: 'The heavy one, twice as close', r: .0228, fill: .59, zoom: POWER, kind: 0, field: .67},
-  {id: 'long', name: 'Long', line: 'Fine crosshair, four times as close', r: .0262, fill: .74, zoom: 4, kind: 3, field: .82}];
+  {id: 'ring', name: 'Ring', line: 'Open, no zoom', r: .0262, fill: .40, zoom: 1.08, clear: true, kind: 1, field: .48},
+  {id: 'wide', name: 'Wide', line: 'Big clean glass, one dot', r: .0288, fill: .50, zoom: 1.2, kind: 2, field: .58},
+  {id: 'field', name: 'Field', line: 'The heavy one, a little closer', r: .0228, fill: .41, zoom: 1.45, kind: 0, field: .49},
+  {id: 'long', name: 'Long', line: 'Fine crosshair, twice as close', r: .0262, fill: .46, zoom: 2.1, kind: 3, field: .54}];
 let now = SIGHTS[2], boost = 1;
-/** How far the gun's own zero is from the eye when scoped, so the glass fills three fifths of the height (or most of the width on a tall phone). */
+/** How far the gun's own zero is from the eye when scoped, so the glass takes its share of the height (or most of the width on a tall phone). */
 export const eyeAt = aspect => -(now.r / (Math.min(now.fill, .62 * aspect) * Math.tan(EYEVIEW * Math.PI / 360))) + REAR;
 export const gunView = a => 52 + (EYEVIEW - 52) * a;
 
@@ -30,7 +30,7 @@ export function makeScope(gun, U, GM) {
   const raw = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer, g = new THREE.BufferGeometry(), q = new Uint16Array(raw(m.p)), P = new Float32Array(q.length); for (let i = 0; i < q.length; i++) P[i] = m.lo[i % 3] + q[i] / 65535 * m.size[i % 3];
   for (let i = 0; i < P.length; i += 3) { const r = Math.hypot(P[i + 1], P[i + 2]); if (P[i] < -.0030 && P[i] > -.0140 && r > .0190 && r < .0246) { const k = (.0228 + (r - .0190) / .0056 * .0022) / r; P[i + 1] *= k; P[i + 2] *= k } }
   g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(raw(m.nor)), 3, true)); g.setAttribute('uv', new THREE.BufferAttribute(new Uint16Array(raw(m.uv)), 2, true)); g.setAttribute('kind', new THREE.BufferAttribute(new Uint8Array(raw(m.k)), 1)); g.setIndex(new THREE.BufferAttribute(new Uint16Array(raw(m.i)), 1));
-  const s = {uEye: {value: 0}, uHeat: {value: 0}, uPulse: {value: 1}, uLit: {value: lit}, uView: {value: null}, uAsp: {value: 1}, uField: {value: FIELD}, uOff: {value: new THREE.Vector2()}, uGap: {value: 1}, uOn: {value: 0}, uBar: {value: new THREE.Vector4(0, -1, -1, 0)}, uFill: {value: 0}, uYaw: {value: 0}, uPix: {value: .003}, uT: U.uT, uNoise: U.uNoise, uSeen: U.uLit, uWarmed: {value: 0}, uKind: {value: 0}};
+  const s = {uEye: {value: 0}, uHeat: {value: 0}, uPulse: {value: 1}, uLit: {value: lit}, uView: {value: null}, uAsp: {value: 1}, uField: {value: FIELD}, uOff: {value: new THREE.Vector2()}, uGap: {value: 1}, uOn: {value: 0}, uBar: {value: new THREE.Vector4(0, -1, -1, 0)}, uFill: {value: 0}, uYaw: {value: 0}, uPix: {value: .003}, uT: U.uT, uNoise: U.uNoise, uSeen: U.uLit, uWarmed: {value: 0}, uKind: {value: 0}, uNeedle: {value: 0}};
   const metal = new THREE.MeshStandardMaterial({map, roughnessMap: rm, metalnessMap: rm, aoMap: rm, metalness: 1, roughness: 1}); metal.onBeforeCompile = sh => { for (const k of ['uEye', 'uHeat', 'uPulse', 'uLit', 'uSeen']) sh.uniforms[k] = s[k];
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float kind; varying float vKind; varying vec3 vAt, vFace;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvKind = kind; vAt = position; vFace = normal;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uLit; uniform float uEye, uHeat, uPulse, uSeen; varying float vKind; varying vec3 vAt, vFace;')
@@ -89,8 +89,19 @@ export function makeScope(gun, U, GM) {
       gl_FragColor = vec4(add, keep); }`})); pane.renderOrder = 4; pane.visible = false;
   for (const o of [body, glass, pane]) { o.frustumCulled = false; root.add(o) }
   const shells = {field: [body]}; for (const q of SIGHTS) if (q.id !== 'field') { shells[q.id] = housing(q, GM, U, s); root.add(...shells[q.id]) }
+  // the heat dial on its side: brass, a cream face lit from behind, a needle that climbs as the gun heats up. Green is the moment to press again while venting
+  const pod = new THREE.Group(), face = new THREE.CircleGeometry(.0112, 48).rotateY(-Math.PI / 2).translate(REAR - .0006, 0, 0), dialFace = new THREE.Mesh(face, new THREE.ShaderMaterial({uniforms: s, vertexShader: 'varying vec2 vL; void main() { vL = position.zy / .0112; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: `
+    uniform float uT, uNeedle, uSeen; uniform vec4 uBar; varying vec2 vL;
+    void main() { float r = length(vL), w = fwidth(r) * .8 + .004, a = atan(vL.x, vL.y), h = (a + 2.3) / 4.6, in_ = step(0., h) * step(h, 1.), glow = .30 + .18 * uSeen;
+      vec3 c = mix(vec3(.34, .27, .16), vec3(.13, .085, .035), smoothstep(.15, 1., r)); float band = smoothstep(.70 - w, .70, r) * smoothstep(.90, .90 - w, r) * in_; c = mix(c, vec3(.62, .045, .012), band * smoothstep(.745, .75, h));
+      if (uBar.y > -.5) { float on = step(uBar.y, uNeedle) * step(uNeedle, uBar.z); c = mix(c, vec3(.10, 1.1, .45) * (1. + 1.2 * on), smoothstep(.52 - w, .52, r) * smoothstep(.94, .94 - w, r) * step(uBar.y, h) * step(h, uBar.z)); }
+      float k = h * 20., d = abs(fract(k + .5) - .5) / 20. * 4.6 * r, big = step(abs(fract(h * 4. + .5) - .5), .05), tick = smoothstep(.013 * (1. + big) + w, .013 * (1. + big), d) * step(mix(.78, .64, big), r) * step(r, .92) * step(-.01, h) * step(h, 1.01); c *= 1. - .92 * tick;
+      float th = uNeedle * 4.6 - 2.3; vec2 n = vec2(sin(th), cos(th)); float along = dot(vL, n), off = abs(vL.x * n.y - vL.y * n.x), nd = smoothstep(w, -w * .3, off - mix(.055, .014, clamp(along / .84, 0., 1.))) * step(-.24, along) * step(along, .84); vec2 q = vL - vec2(.03, -.04); float off2 = abs(q.x * n.y - q.y * n.x), al2 = dot(q, n); c *= 1. - .35 * smoothstep(.10, .0, off2) * step(-.2, al2) * step(al2, .84);
+      c = mix(c, mix(vec3(.02, .012, .008), vec3(1.5, .16, .02), smoothstep(.55, .85, uNeedle)), nd); c = mix(c, vec3(.16, .10, .04), smoothstep(.13 + w, .13, r)); c = mix(c, vec3(.03, .02, .012), smoothstep(.05 + w, .05, r));
+      if (uBar.x > .5) c = mix(c, vec3(1.1, .05, .01), .30 + .30 * sin(uT * 20.)); if (uBar.x < -.5) c = mix(c, vec3(.05, .55, .50), .35);
+      c *= glow * (1. - .55 * smoothstep(.80, 1., r)); c += vec3(.10, .12, .15) * smoothstep(.10, .0, abs(length(vL - vec2(-.35, .9)) - .8)) * smoothstep(-.1, .8, vL.y) * .5; gl_FragColor = vec4(c, 1.); }`})); dialFace.frustumCulled = false; pod.add(dialFace, ...housing({id: 'dial', r: .0112}, GM, U, s)); root.add(pod);
   /** Put a sight on the gun. */
-  const fit = id => { now = SIGHTS.find(q => q.id === id) || SIGHTS[2]; for (const k in shells) for (const o of shells[k]) o.visible = k === now.id; const k = now.r / R0; for (const o of [glass, pane]) o.scale.set(1, k, k); s.uKind.value = now.kind; s.uField.value = now.field; return now }; fit('field');
+  const fit = id => { now = SIGHTS.find(q => q.id === id) || SIGHTS[2]; for (const k in shells) for (const o of shells[k]) o.visible = k === now.id; const k = now.r / R0; for (const o of [glass, pane]) o.scale.set(1, k, k); s.uKind.value = now.kind; s.uField.value = now.field; { const d = now.r + (now.id === 'field' ? .0172 : .0138); pod.position.set(.0016, -d * .60, d * .80) } return now }; fit('field');
 
   // ---- the two views while aiming
   const HF = {type: THREE.HalfFloatType}, wide = new THREE.WebGLRenderTarget(4, 4, HF); let near = null; const lens = new THREE.PerspectiveCamera(20, 1, .08, 5000), flat = new THREE.Scene(), one = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), size = new THREE.Vector2();
@@ -102,9 +113,9 @@ export function makeScope(gun, U, GM) {
     const t = Math.tan(36 * Math.PI / 180) * now.field / (now.clear ? 1 + (now.zoom - 1) * .6 : now.zoom * boost); lens.fov = Math.atan(t) * 360 / Math.PI; lens.updateProjectionMatrix(); cam.matrixWorld.decompose(lens.position, lens.quaternion, lens.scale); lens.updateMatrixWorld(); points.value = n / (2 * t); r.setRenderTarget(near); r.clear(); U.uWarm.value = s.uWarmed.value = see.warm || 0; r.render(scene, lens); U.uWarm.value = 0; points.value = px;
     soft.uniforms.k.value = .3 + 1.7 * e; soft.uniforms.d.value.set(2 / W, 2 / H); quad.material = soft; r.setRenderTarget(calm); r.render(flat, one); quad.material = lay; lay.uniforms.k.value = 1 - .14 * e; r.setRenderTarget(rb); r.clear(); r.render(flat, one); return true }
 
-  let warm = 0, bar = 0; const seen = {on: 0};
+  let warm = 0; const seen = {on: 0};
   return {root, body, glass, see, fit, get sight() { return now }, uniforms: s, get aimed() { return s.uEye.value }, triangles: g.index.count / 3 + 56, draw(g, dt) { s.uEye.value = ss(.45, .86, g.ads); s.uYaw.value = -g.yaw; s.uOff.value.set(clamp(-g.turn.x * 9 + g.slideX.x * 14, -.4, .4), clamp(g.tip.x * 7 - g.lift.x * 18, -.4, .4)); warm += ((g.last < .3 ? .25 + g.heat : g.heat * .8) - warm) * (1 - Math.exp(-5 * dt)); s.uHeat.value = clamp(warm, 0, 1); const T = U.uT.value; s.uPulse.value = (.55 + .06 * Math.sin(T * 2.1)) * (1 - .72 * s.uEye.value) + .75 * clamp(warm - .25, 0, 1) * (1 - .45 * s.uEye.value) + .9 * Math.exp(-g.last * 22) },
-    mark(g, sight, dt) { s.uGap.value = .9 + spread(g) * 14; seen.on += ((sight?.on ? 1 : 0) - seen.on) * (1 - Math.exp(-18 * dt)); s.uOn.value = seen.on; const venting = g.vent > 0, st = g.lock > 0 || g.jam > 0 ? 1 : g.boost > 0 ? -1 : 0, z = venting && !g.tried ? zoneHeat(g) : null; s.uFill.value = g.boost > 0 ? g.boost / TUNE.boost : g.heat; const show = venting || g.heat > .2 || st ? 1 : 0; bar += (show - bar) * (1 - Math.exp(-(show ? 20 : 4) * dt)); s.uBar.value.set(st, z ? Math.min(...z) : -1, z ? Math.max(...z) : -1, bar) }};
+    mark(g, sight, dt) { s.uGap.value = .9 + spread(g) * 14; seen.on += ((sight?.on ? 1 : 0) - seen.on) * (1 - Math.exp(-18 * dt)); s.uOn.value = seen.on; const venting = g.vent > 0, st = g.lock > 0 || g.jam > 0 ? 1 : g.boost > 0 ? -1 : 0, z = venting && !g.tried ? zoneHeat(g) : null; { const k = .78 * ss(.25, .85, g.ads); pod.visible = k > .02; pod.scale.setScalar(Math.max(k, .02)) } s.uNeedle.value += (g.heat - s.uNeedle.value) * (1 - Math.exp(-30 * dt)); s.uBar.value.set(st, z ? Math.min(...z) : -1, z ? Math.max(...z) : -1, 0) }};
 }
 
 /** The metalwork of the other sights, turned and milled here instead of loaded. Built in the gun's own space so its wear and grime carry over. */
@@ -117,6 +128,8 @@ function housing({id, r}, GM, U, s) {
   const ridges = (x0, x1, rr, n, h, m) => { for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2, g = new THREE.BoxGeometry(x1 - x0, h, rr * Math.PI * 2 / n * .55); g.translate((x0 + x1) / 2, rr + h * .3, 0); g.rotateX(a); put(g, m) } };
   const X = REAR, rail = -.0345, foot = (w, x) => { box(w, .0060, .0215, x, rail + .0030, 0, GM.BlackPaint, .0010); for (const sd of [-1, 1]) { box(w * .84, .0082, .0034, x, rail - .0002, sd * .0116, GM.OiledSteel, .0008); for (const e of [-1, 1]) bolt(x + e * w * .27, rail, sd * .0134, sd) } };
   let led = null; const lamp = (x, y, z, rr) => { led = new THREE.Mesh(new THREE.SphereGeometry(rr, 14, 10).translate(x, y, z), new THREE.ShaderMaterial({uniforms: {uPulse: s.uPulse}, vertexShader: 'varying vec3 n; void main() { n = normalMatrix * normal; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: 'uniform float uPulse; varying vec3 n; void main() { gl_FragColor = vec4(vec3(2.2, .55, .07) * (.25 + .9 * uPulse) * (.35 + .65 * normalize(n).z), 1.); }'})) };
+  if (id === 'dial') { turn([[X + .0060, r - .0030], [X - .0006, r - .0006], [X - .0022, r], [X - .0030, r + .0006], [X - .0030, r + .0014], [X - .0022, r + .0022], [X + .0050, r + .0022], [X + .0060, r + .0014]], GM.TarnishedBrass); turn([[X + .0060, 0], [X + .0060, r + .0008], [X + .0075, r + .0008], [X + .0100, r - .0040], [X + .0100, 0]], GM.BlackPaint); ridges(X - .0004, X + .0036, r + .0021, 44, .0007, GM.TarnishedBrass);
+    const g = new THREE.BoxGeometry(.0052, .0062, .0120).translate(0, 0, -r - .0005).rotateX(.6435).translate(X + .0052, 0, 0); put(g, GM.BlackPaint) }
   if (id === 'ring') { const a = r - .0006, b = r + .0020;
     turn([[X - .0042, a + .0007], [X - .0035, a], [X + .0075, a], [X + .0082, a + .0007], [X + .0082, b - .0009], [X + .0072, b], [X - .0032, b], [X - .0042, b - .0009]], GM.BlackPaint); turn([[X - .0044, a + .0016], [X - .0040, a + .0015], [X - .0040, a + .0020], [X - .0044, a + .0019]], GM.OiledSteel); turn([[X + .0010, b - .0002], [X + .0016, b + .0007], [X + .0030, b + .0007], [X + .0036, b - .0002]], GM.OiledSteel);
     box(.0150, .0060, .0120, .0000, -r - .0042, 0, GM.BlackPaint, .0010); foot(.0300, .0020); box(.0170, .0062, .0100, .0140, rail + .0078, 0, GM.OiledSteel, .0012); lamp(.0232, rail + .0084, 0, .0016);

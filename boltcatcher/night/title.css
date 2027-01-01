@@ -101,10 +101,6 @@ body:not(.play):has(#pick:not([hidden])) #hud{visibility:hidden}
 #hud #lighttext{font:900 21px/1 "Big Shoulders","Arial Narrow",sans-serif;text-transform:uppercase;color:#ffd9a0}
 #hud #warn b{font:900 27px/1 "Big Shoulders","Arial Narrow",sans-serif;text-transform:uppercase}
 /* a bolt you can catch */
-#orb{position:absolute;left:0;top:0;width:0;height:0;--c:#7ff3e6}#orb b{position:absolute;left:-23px;top:-23px;min-width:46px;height:46px;display:grid;place-items:center;font:900 32px/1 "Big Shoulders","Arial Narrow",sans-serif;color:#03201d;background:linear-gradient(#e6fffb,var(--c));border-radius:50%;box-shadow:0 0 0 3px #03100fcc,0 0 26px #7ff3e6b0}
-#orb i{position:absolute;--d:calc(var(--r)*60px);left:calc(var(--d)/-2);top:calc(var(--d)/-2);width:var(--d);height:var(--d);border-radius:50%;border:3px solid #d9fffa;box-shadow:0 0 0 1.5px #03100f99,0 0 14px #7ff3e6}
-#hud:has(#orb:not([hidden])) .tip{opacity:.12!important}#cross .ring.due{opacity:0!important}
-#orb.off i{--d:66px;border-color:#d9fffa transparent transparent;border-radius:50%;transform:rotate(calc(var(--t) + 90deg)) }#orb[hidden]{display:none}.touch #orb b{font-size:22px}
 @media(max-height:480px),(max-width:560px){#hud #say b{font-size:52px}#hud #wave{font-size:32px}}
 @media(prefers-reduced-motion:reduce){#hud #say.on b,#hud #say.on b::after,#hud #task.new,#task .pips i.just{animation:none}}
 
@@ -122,7 +118,6 @@ body:not(.play):has(#pick:not([hidden])) #hud{visibility:hidden}
 #best{flex:0 1 330px}#best label{display:block;font-size:17px;color:#c9dbe7}#best input{display:block;width:100%;margin:3px 0 10px;padding:7px 12px;font:700 22px/1.2 "Saira Condensed",sans-serif;color:#fff;background:#07131dcc;border:0;border-bottom:2px solid #cfe6f5;border-radius:0;-webkit-user-select:text;user-select:text;touch-action:manipulation}#best input:focus{outline:none;border-color:var(--hot)}#best input::placeholder{color:#93a8b8}
 #best ol{list-style:none;margin:0;padding:0}#best li{display:grid;grid-template-columns:1.6em 1fr auto;gap:8px;padding:4px 2px;font-size:19px;border-bottom:1px solid var(--line);color:#d5e3ed}#best li b{color:#93b4c9}#best li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#best li em{font-style:normal;font-weight:700;font-variant-numeric:tabular-nums}#best li.me,#best li.me b{color:var(--hot)}
 @media(max-width:640px){#won{flex-direction:column;gap:12px}#best{flex:none;width:min(330px,100%)}}@media(prefers-reduced-motion:reduce){#foe.hit,#won svg{animation:none}}
-#orb:not(.off) b{top:calc(var(--r)*30px - 21px)}
 #menu:not([data-at=title]) #times{display:none}#menu #post{display:block;margin:0 0 8px;padding:4px 2px;font:700 23px/1.2 "Saira Condensed",sans-serif;color:#fff;background:none;border:0;border-bottom:2px solid var(--hot)}#menu #post[hidden]{display:none}#menu #post:hover,#menu #post:focus-visible{color:var(--hot);outline:none}#menu #post:disabled{opacity:.6}#told{margin:0 0 6px;font-size:17px;color:#c9dbe7}#told:empty{display:none}#best input:disabled{opacity:1}
 
 /* ---- in play, quietly: small plain words, nothing between you and the dark */
@@ -134,7 +129,6 @@ body:not(.play):has(#pick:not([hidden])) #hud{visibility:hidden}
 #hud .tip{font-size:14px;font-weight:500}#hud .tip b{font-size:16px}#cross p{font-size:16px;padding:3px 12px 4px!important}#hud #lighttext{font-size:16px}#hud #warn b{font-size:19px}
 #hud #foe{top:16px;width:min(330px,36vw)}#hud #foe b{font-size:20px;color:#e4eff6}#foe .life{height:7px;padding:1px}#foe u{margin-top:6px}#foe u i{width:7px;height:7px}
 #hud #dial{transform:scale(.8);transform-origin:0 100%}
-#orb b{left:-14px;top:-14px;min-width:28px;height:28px;font-size:19px;opacity:.75;box-shadow:0 0 0 2px #03100fb0}#orb:not(.off) b{top:calc(var(--r)*22px - 14px)}#orb i{--d:calc(var(--r)*44px);border-width:2px;box-shadow:0 0 0 1px #03100f80;opacity:.6}#orb.now b{opacity:1;background:#fff;box-shadow:0 0 0 2px #03100fb0,0 0 16px #7ff3e6}#orb.now i{opacity:1;border-width:3px;border-color:#fff;box-shadow:0 0 12px #7ff3e6}#orb.off i{--d:48px}#orb.off.now i{border-color:#fff transparent transparent}
 #menu[data-at=won] h1{font-size:clamp(38px,8.4vh,68px)}#won time{font-size:clamp(44px,9vh,62px)}
 .touch #hud #wave{font-size:22px}.touch #hud #task{width:min(190px,40vw);font-size:14px}.touch #hud #task b{font-size:17px}
 
