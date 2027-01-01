@@ -3,7 +3,7 @@ export function makeGroans(cam, on) {
   let ac = null, noise = null, live = 0; const rnd = (a, b) => a + Math.random() * (b - a);
   // kind: 0 idle, 1 waking, 2 attack, 3 death, 4 hit
   return (r, kind) => { try {
-    if (!on() || live > 6) return; ac ??= new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); if (!noise) { noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1 }
+    if (!on() || live > (kind === 2 ? 9 : kind === 0 ? 3 : 6)) return; ac ??= new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); if (!noise) { noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1 }
     const e = cam.matrixWorld.elements, dx = r.p.x - cam.position.x, dz = r.p.z - cam.position.z, far = Math.hypot(dx, dz), loud = [.30, .34, .62, .66, .60][kind] / (1 + (far / 7) ** 1.5); if (loud < .012) return;
     const t = ac.currentTime + .01, len = [rnd(1.1, 2.4), rnd(1.4, 2.2), rnd(.5, .8), rnd(.8, 1.3), rnd(.26, .42)][kind], big = r.kind === 'brute' ? .62 : r.kind === 'run' ? 1.35 : 1, f0 = rnd(68, 96) * big * (kind === 2 ? 1.7 : kind === 3 ? 2.0 : kind === 4 ? 2.5 : 1), src = ac.createOscillator(), sub = ac.createOscillator(), air = ac.createBufferSource(), mix = ac.createGain(), airG = ac.createGain(), env = ac.createGain(), cut = ac.createBiquadFilter(), pan = ac.createStereoPanner ? ac.createStereoPanner() : ac.createGain();
     src.type = 'sawtooth'; sub.type = 'square'; air.buffer = noise; air.loop = true; airG.gain.value = kind > 1 ? .7 : .32;

@@ -65,7 +65,23 @@ const SN = 256, TP = new Float32Array(SN * SN * 2); { const G = 15, c = SN / G, 
   for (let j = 0; j < SN; j++) for (let i = 0; i < SN; i++) { const X = i / c | 0, Y = j / c | 0; let a = 1e9, b = 1e9, w = null, wx = 0, wy = 0; for (let v = -1; v < 2; v++) for (let u = -1; u < 2; u++) { const q = s[(Y + v + G) % G * G + (X + u + G) % G]; let dx = i - q[0], dy = j - q[1]; dx -= Math.round(dx / SN) * SN; dy -= Math.round(dy / SN) * SN; const d = Math.hypot(dx, dy); if (d < a) { b = a; a = d; w = q; wx = dx; wy = dy } else if (d < b) b = d } const o = (j * SN + i) * 2; TP[o] = w[2] + wx * w[3] + wy * w[4]; TP[o + 1] = smooth(2.6, .4, b - a) } }
 let baking = null; const cast = (kind, i) => { const L = casts[kind]; if (L.length < (kind ? 1 : KIND[0].many)) { let g = carve(kind, L.length), s; do s = g.next(); while (!s.done); L.push(s.value); return s.value } return L[i % L.length] };
 /** Prepares the casts bit by bit, about 1 to 2 ms a call. Returns false when all are ready. */
-export function prepare() { for (const kind of [1, 0]) if (casts[kind].length < KIND[kind].many) { if (!baking || baking.kind !== kind || baking.i !== casts[kind].length) baking = {kind, i: casts[kind].length, g: carve(kind, casts[kind].length)}; const s = baking.g.next(); if (s.done) { casts[kind].push(s.value); baking = null } return true } if (!warm) { warm = new SnowField(1024, .024, -12.3, -12.3); warm.slam(0, 0, 2.1) } if (warm.jobs?.length) { warm.wait = 0; warm.work(1); if (!warm.jobs.length) warm = {}; return true } return false } let warm = null;
+export function prepare() { if (soles.length < 6) { soles.push(carveSole(soles.length)); return true } for (const kind of [1, 0]) if (casts[kind].length < KIND[kind].many) { if (!baking || baking.kind !== kind || baking.i !== casts[kind].length) baking = {kind, i: casts[kind].length, g: carve(kind, casts[kind].length)}; const s = baking.g.next(); if (s.done) { casts[kind].push(s.value); baking = null } return true } if (!warm) { warm = new SnowField(1024, .024, -12.3, -12.3); warm.slam(0, 0, 2.1) } if (warm.jobs?.length) { warm.wait = 0; warm.work(1); if (!warm.jobs.length) warm = {}; return true } return false } let warm = null;
+
+// ---- boot prints carved ahead of time, at one sinking depth; step() turns, mirrors and scales them. d = press, dragged, rim; a = packed, loose crumbs, where (1 around, 2 near, 255 under the sole)
+const SG = 104, SR = .62, soles = [], soleCast = i => soles[i % 6] || (soles[i % 6] = carveSole(i % 6));
+function carveSole(sd) {
+  sd = sd * 13.7 + 5; const d = new Float32Array(SG * SG * 3), a = new Uint8Array(SG * SG * 3), weak = noise(sd * 1.31, 7) > .5 ? 1 : -1, sink = 1.15;
+  for (let j = 0; j < SG; j++) for (let i = 0; i < SG; i++) {
+    const u = ((i + .5) / SG * 2 - 1) * SR / U, v = ((j + .5) / SG * 2 - 1) * SR / U, X = u + sd * 3, Y = v - sd * 2, o = (j * SG + i) * 3, far = Math.hypot(u, v); if (far * U > .6) continue;
+    const tear = (noise(X * 1.3, Y * 1.3, sd) - .5) * .13, cv = .10 * Math.cos(u * 1.3) - .06, half = .39 + .15 * smooth(-.35, .75, u) - .13 * Math.exp(-(((u + .28) / .42) ** 2)), s = Math.max(capsule(u, v + cv, -1.12, .41, .98, .56), Math.abs(v + cv) - half);
+    const lug = (.5 + .5 * Math.cos((u + .22 * Math.abs(v)) * 6.2832 / .66)) * smooth(-.04, -.16, s) * smooth(.10, .24, Math.abs(u + .30)), sole = 1 + .07 * smooth(-.5, -1, u) + .03 * smooth(.6, 1.3, u) - .09 * Math.exp(-(((u + .28) / .30) ** 2)) - .20 * lug;
+    const run = sink * (.16 + .08 * noise(X * .9, Y * .9, sd + 10) + .10 * smooth(-.1, .6, v * weak) * smooth(1.5, .3, Math.abs(u - .1))) + .02, wall = smooth(run * .75, -run * .35, s + tear);
+    const press = wall * sink * (s < .1 ? sole : 1), toe = smooth(.26, -.20, capsule(u, v, .9, .60, 1.75, .42) + tear * 1.6) * smooth(2.4, 1.2, u) * .11, heel = smooth(.22, -.16, capsule(u, v, -2, .26, -1, .40) + tear * 1.6) * smooth(-2.4, -1.1, u) * .10;
+    const drag = Math.max(Math.max(toe, heel) * sink * (.75 + .5 * noise(X * 3, Y * 3, sd + 2)) - press, 0), clump = noise(X * 1.5, Y * 1.5, sd + 3) * .9 + noise(X * 2.4, Y * 2.4, sd + 4) * .7 - .40, lip = s - run * .7;
+    d[o] = press / sink; d[o + 1] = drag / sink; d[o + 2] = smooth(0, .30, lip) * Math.exp(-Math.max(lip, 0) / (.20 + .55 * smooth(.6, 1.8, u))) * Math.max(clump, .03) * (.16 + 3.2 * smooth(.7, 1.9, u)) * (1 - .92 * smooth(.02, .12, drag)) * smooth(6, 4.6, far);
+    a[o] = 255 * smooth(.10, -.04, s); a[o + 1] = s < -.05 ? 0 : 1 + 254 * Math.min(1, (.16 + .6 * smooth(.7, 1.9, u)) * Math.exp(-Math.max(s, 0) / .7)); a[o + 2] = s < 0 ? 255 : s < 1 ? 2 : 1 }
+  return {d, a};
+}
 
 export class SnowField {
   /** n cells a side; origin = corner in meters. dh is the change from the untouched surface. pack, rough and ice are 0..1. */
@@ -97,24 +113,15 @@ export class SnowField {
   /** Plant a boot. dir = angle in the xz plane, side +1/-1, weight 1 = a person with kit. Returns how far it sank, in meters. */
   step(x, z, dir, side = 1, weight = 1) {
     if (!this.inside(x, z, 1)) return 0;
-    const sd = ++this.count % 97, c = Math.cos(dir), s0 = Math.sin(dir), n = this.n, w = this._win(x, z, .62), p0 = this.attr(x, z, 0), here = this.get(x, z), h0 = Math.max(.06, this.depth + here) / U;
-    const sink = Math.min(h0 * .45, 1.58 * weight ** .6) * (1 - .88 * p0), weak = noise(sd * 1.31, 7) > .5 ? 1 : -1, L = [], rimW = []; let dug = 0, sum = 0;
-    const shape = (px, pz) => {
-      const rx = (px - x) / U, ry = (pz - z) / U, u = rx * c + ry * s0, v = (-rx * s0 + ry * c) * side, X = px / U, Y = pz / U, tear = (noise(X * 1.3, Y * 1.3, sd) - .5) * .13;
-      const cv = .10 * Math.cos(u * 1.3) - .06, half = .39 + .15 * smooth(-.35, .75, u) - .13 * Math.exp(-(((u + .28) / .42) ** 2)), s = Math.max(capsule(u, v + cv, -1.12, .41, .98, .56), Math.abs(v + cv) - half); return [u, v, s, tear, X, Y] };
-    for (let j = w[1]; j < w[3]; j++) for (let i = w[0]; i < w[2]; i++) {
-      const px = this.ox + (i + .5) * this.cell, pz = this.oz + (j + .5) * this.cell; if (Math.hypot(px - x, pz - z) > .6) { rimW.push(0); continue }
-      const [u, v, s, tear, X, Y] = shape(px, pz), k = (j & this.k) * n + (i & this.k);
-      const lug = (.5 + .5 * Math.cos((u + .22 * Math.abs(v)) * 6.2832 / .66)) * smooth(-.04, -.16, s) * smooth(.10, .24, Math.abs(u + .30)), sole = 1 + .07 * smooth(-.5, -1, u) + .03 * smooth(.6, 1.3, u) - .09 * Math.exp(-(((u + .28) / .30) ** 2)) - .20 * lug;
-      const run = sink * (.22 + .10 * noise(X * .9, Y * .9, sd + 10) + .10 * smooth(-.1, .6, v * weak) * smooth(1.5, .3, Math.abs(u - .1))) + .02; const wall = smooth(run * .75, -run * .35, s + tear);
-      const press = wall * sink * (s < .1 ? sole : 1), toe = smooth(.26, -.20, capsule(u, v, .9, .60, 1.75, .42) + tear * 1.6) * smooth(2.4, 1.2, u) * .24, heel = smooth(.22, -.16, capsule(u, v, -2, .26, -1, .40) + tear * 1.6) * smooth(-2.4, -1.1, u) * .26;
-      const drag = Math.max(Math.max(toe, heel) * sink * (.75 + .5 * noise(X * 3, Y * 3, sd + 2)) - press, 0), old = this.dh[k];
-      if (press > .02 * sink) { const nu = Math.min(old, here - press * U); dug += (old - nu) * .45; this.dh[k] = nu } if (drag > 0) { const d = Math.min(drag * U, (this.depth + this.dh[k]) * .5); this.dh[k] -= d; dug += d }
-      const clump = noise(X * 1.5, Y * 1.5, sd + 3) * .9 + noise(X * 2.4, Y * 2.4, sd + 4) * .7 - .40, lip = s - run * .7;
-      const r = smooth(0, .30, lip) * Math.exp(-Math.max(lip, 0) / (.20 + .55 * smooth(.6, 1.8, u))) * Math.max(clump, .03) * (.16 + 3.2 * smooth(.7, 1.9, u)) * (1 - .92 * smooth(.02, .12, drag)) * smooth(6, 4.6, Math.hypot(u, v)); rimW.push(r); sum += r }
-    if (sum > 0) { let q = 0; const cap = .030; for (let j = w[1]; j < w[3]; j++) for (let i = w[0]; i < w[2]; i++) { const r = rimW[q++]; if (r > 0) this.dh[(j & this.k) * n + (i & this.k)] += cap * Math.tanh(r / sum * dug * .7 / cap) } }
-    const A = this.at, firm = 255 * (.55 + .3 * Math.min(1, weight)); this._paint(w, (px, pz, o) => { const [u, v, s] = shape(px, pz); if (Math.hypot(u, v) > 6) return; const e = smooth(.10, -.04, s);
-      A[o] = Math.max(A[o] * (s < 1 ? .9 : 1), e * firm); A[o + 1] = Math.min(255, s < -.05 ? A[o + 1] * .3 : A[o + 1] + 255 * (.16 + .6 * smooth(.7, 1.9, u)) * Math.exp(-Math.max(s, 0) / .7)); A[o + 2] *= 1 - .7 * smooth(.05, -.05, s) });
+    const S = soleCast(this.count = (this.count || 0) + 1), c = Math.cos(dir), s0 = Math.sin(dir), n = this.n, w = this._win(x, z, .62), p0 = this.attr(x, z, 0), here = this.get(x, z), h0 = Math.max(.06, this.depth + here) / U;
+    const sink = Math.min(h0 * .32, 1.12 * weight ** .6) * (1 - .88 * p0), {d, a} = S, L = SG / (2 * SR), K = this.k, dh = this.dh; let dug = 0, sum = 0;
+    const at = (px, pz) => { const rx = px - x, rz = pz - z, i = (rx * c + rz * s0 + SR) * L - .5, j = ((-rx * s0 + rz * c) * side + SR) * L - .5; return i < 0 || j < 0 || i >= SG - 1 || j >= SG - 1 ? -1 : (j | 0) * SG + (i | 0) };
+    for (let j = w[1]; j < w[3]; j++) { const pz = this.oz + (j + .5) * this.cell, row = (j & K) * n; for (let i = w[0]; i < w[2]; i++) {
+      const px = this.ox + (i + .5) * this.cell, rx = px - x, rz = pz - z; if (rx * rx + rz * rz > .36) continue; const u = (rx * c + rz * s0 + SR) * L - .5, v = ((-rx * s0 + rz * c) * side + SR) * L - .5, iu = u | 0, iv = v | 0; if (u < 0 || v < 0 || iu >= SG - 1 || iv >= SG - 1) continue;
+      const fu = u - iu, fv = v - iv, o = (iv * SG + iu) * 3, q = o + SG * 3, A = (1 - fu) * (1 - fv), B = fu * (1 - fv), C = (1 - fu) * fv, D = fu * fv, press = (d[o] * A + d[o + 3] * B + d[q] * C + d[q + 3] * D) * sink, drag = (d[o + 1] * A + d[o + 4] * B + d[q + 1] * C + d[q + 4] * D) * sink, k = row + (i & K), old = dh[k];
+      if (press > .02 * sink) { const nu = Math.min(old, here - press * U); dug += (old - nu) * .45; dh[k] = nu } if (drag > .001) { const e = Math.min(drag * U, (this.depth + dh[k]) * .5); dh[k] -= e; dug += e } sum += d[o + 2] } }
+    if (sum > 0) { const cap = .042, f = dug * .7 / cap / sum; for (let j = w[1]; j < w[3]; j++) { const pz = this.oz + (j + .5) * this.cell, row = (j & K) * n; for (let i = w[0]; i < w[2]; i++) { const o = at(this.ox + (i + .5) * this.cell, pz); if (o < 0) continue; const r = d[o * 3 + 2]; if (r > 0) dh[row + (i & K)] += cap * Math.tanh(r * f) } } }
+    const A = this.at, firm = (.55 + .3 * Math.min(1, weight)); this._paint(w, (px, pz, o) => { const q = at(px, pz) * 3; if (q < 0 || !a[q + 2]) return; A[o] = Math.max(A[o] * (a[q + 2] > 1 ? .9 : 1), a[q] * firm); A[o + 1] = a[q + 1] < 1 ? A[o + 1] * .3 : Math.min(255, A[o + 1] + a[q + 1]); A[o + 2] *= a[q + 2] > 200 ? .3 : 1 });
     this._touch(w); return sink * U;
   }
   /** A bolt lands. (dx, dz) = level part of its unit direction. Returns {radius, thrown} for the spray. The hole is a ready-made cast, turned, scaled and pressed in, so it costs well under a millisecond. */
@@ -149,8 +156,8 @@ export class SnowField {
   bleed(x, z, dx, dz, k = 1, pool = 0) {
     if (!this.inside(x, z, 4)) return; if (Math.hypot(dx, dz) < .01) { const a = Math.random() * 6.283; dx = Math.cos(a); dz = Math.sin(a) } const A = this.at, L = Math.hypot(dx, dz) || 1, c = dx / L, s = dz / L, blot = (bx, bz, r, long, ca, sa, v, wob) => { const w = this._win(bx, bz, r * long + this.cell * 2), sd = bx * 3.1 + bz; this._paint(w, (px, pz, o) => { const u = (px - bx) * ca + (pz - bz) * sa, q = (pz - bz) * ca - (px - bx) * sa, d = Math.hypot(u / long, q) / r, e = 1 - d + (wob ? (noise(px * 2.3 + 40, pz * 2.3 + 40, 5) - .5) * 1.15 : 0); if (e > 0) A[o + 3] = Math.max(A[o + 3], Math.min(255, 255 * v * Math.min(1, e * 1.7))) }); this._touch(w) };
     if (pool) { blot(x, z, pool, 1.25, c, s, 1, true); return }
-    for (let i = 0, n = Math.round(12 + 18 * k); i < n; i++) { const h = Math.random(), a = (Math.random() + Math.random() - 1) * (.95 - .5 * h), d = .1 + h * h * (1.2 + 1.9 * k) + Math.random() * .25, ca = c * Math.cos(a) - s * Math.sin(a), sa = s * Math.cos(a) + c * Math.sin(a), r = (i & 1 ? .016 + .02 * Math.random() : .026 + .085 * Math.random() ** 4) * (1 - .3 * h) * (.8 + .4 * k); blot(x + ca * d, z + sa * d, r, (i & 1 ? 4.5 + 6 * h : 1.4 + 2 * h), ca, sa, .5 + .5 * Math.random(), false) }
-    blot(x + c * .15, z + s * .15, .13 + .08 * k, 2.6, c, s, .8, true);
+    for (let i = 0, n = Math.round(6 + 9 * k); i < n; i++) { const h = Math.random(), a = (Math.random() + Math.random() - 1) * (.95 - .5 * h), d = .1 + h * h * (1.2 + 1.9 * k) + Math.random() * .25, ca = c * Math.cos(a) - s * Math.sin(a), sa = s * Math.cos(a) + c * Math.sin(a), r = (i & 1 ? .024 + .018 * Math.random() : .034 + .10 * Math.random() ** 3) * (1 - .3 * h) * (.8 + .4 * k); blot(x + ca * d, z + sa * d, r, (i & 1 ? 4 + 5 * h : 1.6 + 2.6 * h), ca, sa, .45 + .5 * Math.random(), i % 3 === 0) }
+    blot(x + c * .22, z + s * .22, .15 + .10 * k, 2.3, c, s, .95, true); if (k > .8) blot(x + c * .55 - s * .16, z + s * .55 + c * .16, .09 + .05 * k, 2.8, c, s, .8, true);
   }
   /** Something small and hard drops in: a dent r wide and d deep. */
   dent(x, z, r, d) {

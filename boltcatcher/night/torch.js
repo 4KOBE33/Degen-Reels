@@ -17,14 +17,14 @@ export function makeTorch(scene, U, touch) {
     fragmentShader: 'uniform float uT, uOn; uniform sampler2D uNoise; varying vec3 vW, vN; varying float vL; void main() { float f = abs(dot(normalize(vN), normalize(cameraPosition - vW))), n = texture2D(uNoise, vW.xz * .09 + vec2(uT * .09, vW.y * .13)).r * texture2D(uNoise, vW.zy * .21 - vec2(uT * .13, uT * .03)).g; gl_FragColor = vec4(vec3(1., .95, .86) * pow(f, 3.5) * (.015 + .42 * n) * smoothstep(0., .06, vL) * pow(1. - vL, 1.7) * uOn, 1.); }'}));
   beam.frustumCulled = false; const R = Math.tan(.285) * LEN; beam.scale.set(R, R, LEN); scene.add(beam);
   const d = new V3(), at = new V3(), off = new V3(), want = new THREE.Quaternion(), held = new THREE.Quaternion(); let first = true, power = 1;
-  const T = {on: true, light, beam, charge: 1, dim: 1,
+  const T = {on: true, light, beam, charge: 1, dim: 1, fault: 1,
     /** How brightly a puff of snow at p is lit: moon, mine lamps, your beam. */
     at(p) { off.copy(p).sub(light.position); const l = Math.max(.4, off.length()), c = off.dot(d) / l, m = Math.hypot(p.x - 42, p.z); return .014 + .5 * Math.exp(-m / 9) + (c > .86 ? Math.min(.34, 3.4 / l) * (c - .86) / .14 * power : 0) }, toggle() { T.on = !T.on; return T.on },
     /** It hangs from the gun, so it lags a little behind quick turns. */
     aim(cam, me, dt, level, near = 99, wall = 99) {
-      T.dim = damp(T.dim, Math.min(1, Math.max(.62, near / 6)), 9, dt);        // your eyes adjust when something fills the beam
+      T.dim = damp(T.dim, Math.min(1, Math.max(.62 - .30 * (me.ads || 0), near / (6 + 4 * (me.ads || 0)))), 9, dt);        // your eyes adjust when something fills the beam
       cam.getWorldQuaternion(want); if (first) { held.copy(want); first = false } else held.slerp(want, 1 - Math.exp(-22 * dt)); T.out = damp(T.out ?? 1, Math.min(1, Math.max(0, (wall - .7) / 2)), 10, dt); off.set(.17 * (1 - .8 * (me.ads || 0)) * T.out, -.20 * T.out, .55 - .85 * T.out).applyQuaternion(want); at.copy(cam.position).add(off); d.set(0, .012, -1).applyQuaternion(held);
-      power = damp(power, T.on ? 1 : 0, 40, dt); const t = U.uT.value, low = T.charge < .2 ? .55 + .45 * Math.min(1, Math.abs(Math.sin(t * 9) + Math.sin(t * 23.7) * .8) * 2) : 1; light.intensity = POWER * power * low * T.dim * (.5 + .5 * T.out); light.position.copy(at); light.target.position.copy(at).addScaledVector(d, 10); light.target.updateMatrixWorld();
+      power = damp(power, T.on ? T.fault ?? 1 : 0, 40, dt); const t = U.uT.value, low = T.charge < .2 ? .55 + .45 * Math.min(1, Math.abs(Math.sin(t * 9) + Math.sin(t * 23.7) * .8) * 2) : 1; light.intensity = POWER * power * low * T.dim * (.5 + .5 * T.out); light.position.copy(at); light.target.position.copy(at).addScaledVector(d, 10); light.target.updateMatrixWorld();
       light.castShadow = level > 0; light.shadow.radius = level > 1 ? 3 : 2; beam.position.copy(at); beam.quaternion.copy(held); beam.visible = power > .02 && T.out > .6; beam.material.uniforms.uOn.value = power * low;
     }};
   return T;

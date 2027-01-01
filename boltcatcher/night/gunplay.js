@@ -13,9 +13,9 @@ export const TUNE = {
   aimIn: .20, raise: .35,                      // seconds to aim, and how far up a running gun must be to fire
   ventTime: [.75, .35], ventLock: 1.5, zoneAt: .50, zone: .20, grace: .12, jam: .45,     // the sweet zone is .20 s wide
   boost: 3, boostDmg: 1.5, boostHeat: .5, boostGap: .85, boostSpread: .5,
-  open: .18, reopen: .20, rest: .55, catchBuffer: .10, catchCool: .22, catchCone: .1, catchReach: 1.9, catchPull: 5, catchWarn: 17,      // raiders fire .17 s apart, so one good catch can take the whole burst
+  open: .14, reopen: .10, rest: .60, catchBuffer: .10, catchCool: .22, catchReach: 1.5, catchLook: .27, catchPing: 4.7, catchClean: .024, catchWarn: 17,      // the hand is open for .14 s and the bolt must come within 1.5 m of you, from where you are looking. Pressed with the bolt already in reach it is a clean catch and counts twice
   hold: .36, quick: .12, store: 3, chargeDmg: [3, 5, 8], splash: [1.9, 2.4, 2.9], chargeGap: .38,
-  easy: {zone: .28, jam: .30, open: .24, rest: .45}, duck: .34};      // easy = the same moves with me.assist on (trackpad). duck = how much a full crouch steadies the gun
+  easy: {zone: .28, jam: .30, open: .20, rest: .45, catchLook: .42}, duck: .34};      // easy = the same moves with me.assist on (trackpad). duck = how much a full crouch steadies the gun
 // Degrees each bolt pushes the view: right, up. It climbs for five bolts, then leans right, left, right. The same every time, so it can be learned.
 export const KICK = [[0, .50], [.03, .52], [-.04, .50], [.06, .46], [.13, .38], [.21, .30], [.27, .24], [.27, .20], [.18, .17], [-.03, .17], [-.19, .17], [-.28, .16], [-.31, .15], [-.27, .15], [-.14, .15], [.05, .15], [.19, .15], [.28, .15], [.31, .15], [.27, .15], [.14, .15], [-.05, .15]];
 
@@ -37,7 +37,7 @@ export const gap = g => (TUNE.gap - TUNE.gapHot * g.heat) * (g.fast || 1) * (g.b
 export const spread = g => g.bloom * TUNE.spread * (.7 + .8 * g.heat) * (1 - g.ads * (1 - TUNE.aimSpread)) * (g.boost > 0 ? TUNE.boostSpread : 1) * steady(g);
 export const catching = g => g.open >= 0 && g.took === 0;
 /** Anything that should bring a running gun up. */
-export const busy = g => g.clicks > 0 || g.last < .25 || g.open >= 0 || g.windup > 0;
+export const busy = g => g.clicks > 0 || g.last < .15 || g.open >= 0 || g.windup > 0;
 
 export function click(g) { g.clicks = Math.min(g.clicks + 1, g.cool > 0 ? 1 : 2); g.clickAge = 0; return g.lock > 0 || g.vent > 0 }
 
@@ -91,7 +91,8 @@ export const zoneHeat = g => [g.ventFrom * (1 - g.zone[1] / g.ventAll), g.ventFr
 export function catchPress(g) { if (g.rest > 0) { g.catchLate = TUNE.catchBuffer; return false } if (g.open >= 0 && !g.took) return false; g.open = 0; g.openEnd = openFor(g); g.took = 0; return true }
 /** Were the fins open `ago` seconds before the end of this frame? */
 export const isOpen = (g, ago = 0) => g.open >= 0 && g.open - ago >= -1e-9 && g.open - ago <= g.openEnd;
-export function caught(g, ago = 0) { g.took++; g.openEnd = Math.max(g.openEnd, g.open - ago + TUNE.reopen); g.store = Math.min(TUNE.store, g.store + 1); g.heat = Math.max(0, g.heat - TUNE.catchCool); if (g.vent > 0) g.ventFrom = Math.max(0, g.ventFrom - TUNE.catchCool); if (g.lock > 0) g.lock = Math.max(.01, g.lock - .9); g.tip.v -= 2.2; g.back.v += 1.2; g.roll.v += 1.6; return g.store }
+export const lookFor = g => pick(g, 'catchLook');
+export function caught(g, ago = 0) { g.clean = !g.took && g.open - ago <= TUNE.catchClean; g.took++; g.openEnd = Math.max(g.openEnd, g.open - ago + TUNE.reopen); g.store = Math.min(TUNE.store, g.store + (g.clean ? 2 : 1)); g.heat = Math.max(0, g.heat - TUNE.catchCool); if (g.vent > 0) g.ventFrom = Math.max(0, g.ventFrom - TUNE.catchCool); if (g.lock > 0) g.lock = Math.max(.01, g.lock - .9); g.tip.v -= 2.2; g.back.v += 1.2; g.roll.v += 1.6; return g.store }
 
 /** Aim in and out over a fixed time with soft ends. */
 export const aim = (g, want, dt) => { g.aimT = clamp(g.aimT + (want ? dt : -dt * 1.15) / TUNE.aimIn, 0, 1); return g.ads = smooth(g.aimT) };
@@ -115,7 +116,7 @@ const arc = (r, a, b) => { const p = t => `${(r * Math.cos(t * RAD)).toFixed(2)}
 export function reticle(el) {
   const A0 = 52, A1 = -52, R = 46, at = h => A0 + (A1 - A0) * h, L = (R * (A0 - A1) * RAD); el.innerHTML = `<svg viewBox="-80 -80 160 160"><g class="aim"><circle r="1.7" class="dot"/>${[0, 90, 180, 270].map(a => `<path d="M0 0h8" class="tick" data-a="${a}"/>`).join('')}</g><g class="gauge"><path class="rail" d="${arc(R, A0, A1)}"/><path class="under" d="${arc(R, A0, A1)}" stroke-dasharray="${L} ${L}"/><path class="heat" d="${arc(R, A0, A1)}" stroke-dasharray="${L} ${L}"/><path class="zone"/><path class="now" d="M${R - 7} 0h14"/></g><g class="store">${[150, 180, 210].map(a => `<path d="M-3.2 -5.5L3.2 0L-3.2 5.5" transform="rotate(${a}) translate(${R} 0)"/>`).join('')}</g><circle class="ring" r="${R - 12}"/><g class="mark"><path d="M9 9L17 17M-9 9L-17 17M9 -9L17 -17M-9 -9L-17 -17"/><circle r="27"/></g></svg><p></p>`;
   const $ = s => el.querySelector(s), ticks = [...el.querySelectorAll('.tick')], gauge = $('.gauge'), heat = $('.heat'), under = $('.under'), zone = $('.zone'), now = $('.now'), store = $('.store'), pips = [...store.children], ring = $('.ring'), mark = $('.mark'), tip = $('p'), last = {}, set = (k, v, f) => { if (last[k] !== v) { last[k] = v; f(v) } }; let t = 0;
-  return {tip: s => set('tip', s, v => tip.textContent = v), mark(kind) { t = {body: .15, head: .22, kill: .34, catch: .30}[kind]; last.mark = ''; mark.setAttribute('class', 'mark'); void el.offsetWidth; mark.setAttribute('class', 'mark ' + kind); el.classList.add('marked') },
+  return {tip: s => set('tip', s, v => tip.textContent = v), mark(kind) { t = {body: .15, head: .22, kill: .34, crit: .40, catch: .30}[kind]; last.mark = ''; mark.setAttribute('class', 'mark'); void el.offsetWidth; mark.setAttribute('class', 'mark ' + kind); el.classList.add('marked') },
     /** px = pixels per radian at the middle of the screen */
     draw(g, dt, px, incoming) {
       if (t > 0 && (t -= dt) <= 0) { mark.setAttribute('class', 'mark'); el.classList.remove('marked') } const s = Math.round((5 + spread(g) * px) * 2) / 2; set('gap', s, v => ticks.forEach(e => e.setAttribute('transform', `rotate(${e.dataset.a}) translate(${v} 0)`))); set('ads', g.ads > .6, v => el.classList.toggle('ads', v));

@@ -33,5 +33,7 @@ export function makeCharge(X) {
     if (made && made.t > 0) { const f = made.fly; made.t -= dt; made.v.y -= 9.8 * dt; f.position.addScaledVector(made.v, dt); f.rotation.x += made.w.x * dt; f.rotation.z += made.w.z * dt; const y = X.ground(f.position.x, f.position.z); if (f.position.y < y - .05 || made.t <= 0) { f.visible = false; made.t = 0 } } }
   /** Where the charge leaves from, in front of the eye; the lever springs away from it. */
   function away(p, v) { if (!made) return; const f = made.fly; f.position.copy(p); f.visible = true; made.v.copy(v).multiplyScalar(.28); made.v.y += 2.2; made.v.x += rnd(-.8, .8); made.v.z += rnd(-.8, .8); made.w.set(rnd(-14, 14), 0, 18); made.t = 1.5; X.ping?.(); X.sparks?.(p, 3, [4, 1.8, .5], 2.4) }
-  return {frame, away, get ready() { return !!made }, get arm() { return arm }};
+  /** Takes the left hand off the gun without showing it: the catching arm is drawn instead. */
+  const bare = v => { if (on) hold(false); if (!left) split(); left.visible = false; hands.geometry.setIndex(v ? right : all); if (sleeve) sleeve.visible = !v };
+  return {frame, away, bare, ember, get ready() { return !!made }, get arm() { return arm }};
 }

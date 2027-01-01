@@ -147,4 +147,5 @@ body:not(.play):has(#pick:not([hidden])) #hud{visibility:hidden}
 #hud #lighttext:empty{display:none}
 #hud #wave:empty~#score,#hud #wave:empty+*>i{display:none!important}
 #cross p{top:205px;font-size:14px;background:none!important;text-shadow:0 0 3px #02060c,0 0 3px #02060c}
-#hud #cross p{position:fixed;top:auto;left:28%;bottom:34px}
+#hud #cross p{position:fixed;top:auto;left:40%;bottom:19%;animation:advice .7s 6s both}
+#hud #task{max-width:min(430px,46vw)}
