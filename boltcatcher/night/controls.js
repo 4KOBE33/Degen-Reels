@@ -1,6 +1,6 @@
 // Controls: tap-or-hold scope and crouch, look speeds and your own keys. Remembered on this device.
-const KEYS = {scope: 'KeyQ', crouch: 'KeyC', fire: 'KeyV', vent: 'KeyR', melee: 'KeyF', grenade: 'KeyG', light: 'KeyL'};
-const NAMES = {scope: 'Scope', crouch: 'Crouch', fire: 'Shoot', vent: 'Vent heat', melee: 'Smash, catch, blast', grenade: 'Grenade', light: 'Flashlight'};
+const KEYS = {scope: 'KeyQ', crouch: 'KeyC', fire: 'KeyV', vent: 'KeyR', melee: 'KeyF', grenade: 'KeyG', light: 'KeyL', sight: 'KeyT'};
+const NAMES = {scope: 'Scope', crouch: 'Crouch', fire: 'Shoot', vent: 'Vent heat', melee: 'Smash, catch, blast', grenade: 'Grenade', light: 'Flashlight', sight: 'Change scope'};
 const TAKEN = /^(Key[WASDPM]|Shift|Space|Escape|Tab|Enter|Meta|Control|Alt|Arrow|F\d|CapsLock|ContextMenu)/;
 const SETS = {mouse: {pad: false, scope: 'hold', crouch: 'tap', look: 1, zoom: .6}, trackpad: {pad: true, scope: 'tap', crouch: 'tap', look: 1.5, zoom: .7}};
 export const keyName = c => ({Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Backslash: '\\', BracketLeft: '[', BracketRight: ']', Backquote: '`', Minus: '-', Equal: '='})[c] || c.replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Pad ');
@@ -24,8 +24,8 @@ export function makeControls() {
     if (focus) box.querySelector('#' + focus)?.focus(); help();
   }
   const help = () => { for (const a in KEYS) document.querySelectorAll(`[data-key=${a}]`).forEach(e => e.textContent = keyName(opt.keys[a])) };
-  const set = document.querySelector('#set'), setopen = document.querySelector('#setopen'), close = () => { wait = null; const was = !box.hidden ? open : !set.hidden ? setopen : null; box.hidden = set.hidden = true; box.parentNode.classList.remove('ctl'); was?.focus() }; setopen.onclick = () => { set.hidden = false; box.parentNode.classList.add('ctl'); set.querySelector('button').focus() };
+  const set = document.querySelector('#set'), setopen = document.querySelector('#setopen'), sights = document.querySelector('#sights'), sightopen = document.querySelector('#sightopen'), close = () => { wait = null; const was = !box.hidden ? open : !set.hidden ? setopen : !sights.hidden ? sightopen : null; box.hidden = set.hidden = sights.hidden = true; box.parentNode.classList.remove('ctl'); was?.focus() }; setopen.onclick = () => { set.hidden = false; box.parentNode.classList.add('ctl'); set.querySelector('button').focus() };
   open.onclick = () => { box.hidden = false; box.parentNode.classList.add('ctl'); draw('c-pad-' + opt.pad) };
-  addEventListener('keydown', e => { if (box.hidden && set.hidden) return; if (wait) { e.preventDefault(); e.stopImmediatePropagation(); const a = wait; if (e.code === 'Escape') wait = null; else if (bind(opt.keys, a, e.code)) { wait = null; save() } draw('k-' + a) } else if (e.code === 'Escape') { e.stopImmediatePropagation(); close() } }, true);
+  addEventListener('keydown', e => { if (box.hidden && set.hidden && sights.hidden) return; if (wait) { e.preventDefault(); e.stopImmediatePropagation(); const a = wait; if (e.code === 'Escape') wait = null; else if (bind(opt.keys, a, e.code)) { wait = null; save() } draw('k-' + a) } else if (e.code === 'Escape') { e.stopImmediatePropagation(); close() } }, true);
   help(); return {get opt() { return opt }, close, act: code => Object.keys(opt.keys).find(a => opt.keys[a] === code)};
 }
