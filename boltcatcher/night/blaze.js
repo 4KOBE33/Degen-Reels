@@ -14,7 +14,7 @@ const FS = `precision highp float; varying vec3 vP; uniform vec3 uC; uniform flo
       vec3 w = p * (3.1 - a * .7) + uSeed; w.y -= a * 1.9; w += (vec3(n(w * .7 + 3.), n(w * .7 + 11.), n(w * .7 + 19.)) - .5) * 1.5; float k = n(w) * .50 + n(w * 2.3 + 7.) * .31 + n(w * 5.1 - a * 2.) * .19;
       float e = 1.0 - r + (k - .5) * 1.9 - a * a * .30, den = smoothstep(0., .40, e); if (den < .01) continue;
       float hot = clamp(e * .55 + (k - .5) * 2.2 + .42 - a * .86, 0., 1.); float soot = smoothstep(.56, .06, hot + (k - .5) * .5);
-      vec3 col = mix(vec3(.85, .13, .015), vec3(2.1, .62, .09), smoothstep(.10, .50, hot)); col = mix(col, vec3(3.3, 1.75, .55), smoothstep(.58, 1., hot)); col = mix(col, vec3(.052, .046, .046) * (1. + .9 * p.y), soot);
+      vec3 col = mix(vec3(.55, .055, .004), vec3(1.25, .24, .014), smoothstep(.10, .58, hot)); col = mix(col, vec3(2.5, .92, .11), smoothstep(.62, 1., hot)); col = mix(col, vec3(.052, .046, .046) * (1. + .9 * p.y), soot);
       float al = 1. - exp(-den * s * (4.2 + 3. * hot) * (1. - smoothstep(.62, 1., a) * .93)); sum += col * al * T; T *= 1. - al; if (T < .02) break; }
     float al = (1. - T) * (1. - smoothstep(.74, 1., a)); if (al < .004) discard; gl_FragColor = vec4(sum * (1. - smoothstep(.74, 1., a)), al); }`;
 export function makeBlaze({scene, ground}) {
