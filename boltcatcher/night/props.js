@@ -49,8 +49,8 @@ function material(kind) {      // 0 rock close by, 1 rock far off, 2 ice
       fr = max(fr, smoothstep(.16, .02, vG + (a.r - .5) * .30 + (fine - .5) * .2)); c = mix(c, vec3(.30, .40, .48) * (.80 + .4 * g.b), fr * .78); c *= mix(.45, 1., smoothstep(.1, .75, ao)); gR = mix(.20 + a.g * .22, .74, fr); gT = thin; gC = (1. - fr * .60) * (.45 + ck * .9 + vein * .8 + cl * .5);
       gN = normalize(N0 + (a.rgg - .5) * vec3(.16, .10, -.16) + (g.rgb - .5) * vec3(.10, .08, -.10) + (g.gbr - .5) * fr * .5); diffuseColor.rgb = c;` : `
       ${kind ? 'vec3 N0 = normalize(vM[0] + vec3(1e-5, 2e-5, 1e-5)); float ao = clamp(vA.x, 0., 1.), cap = clamp(vA.y, 0., 1.6), edge = .5;' : 'vec3 m = texture2D(uRM, vU).rgb, N0 = normalize(vM * (texture2D(uRN, vU).xyz * 2. - 1.) + vec3(1e-5, 2e-5, 1e-5)); float ao = m.r, cap = m.g, edge = m.b;'}
-      vec4 a = soft(vW * .21, N0), d = tri(vW * .83, N0); float la = texture2D(uSoft, vec2((vW.x - vW.z) * .012, dot(vW, vec3(.34, .90, .18)) * .75 + a.r * .16)).r;      // beds, tilted like the shape
-      vec3 c = mix(vec3(.026, .030, .037), vec3(.074, .077, .085), smoothstep(.30, .70, a.r * .55 + la * .5)); c = mix(c, vec3(.105, .080, .060), smoothstep(.62, .80, la * .6 + a.g * .5) * .35);
+      vec4 a = soft(vW * .21, N0), d = tri(vW * .83, N0); float la = texture2D(uSoft, vec2((vW.x - vW.z) * .13 + a.g * .3, dot(vW, vec3(.34, .90, .18)) * .62 + a.r * .42 + d.r * .05)).r;      // beds, tilted like the shape
+      vec3 c = mix(vec3(.026, .030, .037), vec3(.074, .077, .085), smoothstep(.28, .72, a.r * .62 + d.r * .20 + la * .22)); c = mix(c, vec3(.090, .078, .068), smoothstep(.62, .80, la * .5 + a.g * .6) * .30); c *= vec3(.84, .93, 1.06);
       float speck = smoothstep(.25, .78, d.b); c *= .52 + .34 * d.g + .52 * speck; c *= 1. - .55 * smoothstep(.05, .0, d.a);
       vec3 b = (d.rgb - .5) * vec3(.62, .46, -.62); float gr = d.b, shine = 0.;
       ${kind ? '' : `float dist = length(vW - cameraPosition), near = smoothstep(9., 4.5, dist); vec4 g = tri(vW * 2.1, N0), h = tri(vW * 6.7 + .3, N0);

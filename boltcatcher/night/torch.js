@@ -10,7 +10,7 @@ function pattern(n = 512) {
 }
 
 export function makeTorch(scene, U, touch) {
-  const POWER = 14.5, light = new THREE.SpotLight(0xf4f0ea, POWER, 52, .80, .5, .26); light.map = pattern(); light.castShadow = true; light.shadow.mapSize.set(touch ? 512 : 1024, touch ? 512 : 1024); light.shadow.camera.near = .3; light.shadow.camera.far = 60; light.shadow.bias = -.0006; light.shadow.normalBias = .04; light.shadow.radius = 2; scene.add(light, light.target);
+  const POWER = 17, light = new THREE.SpotLight(0xffeccd, POWER, 52, .80, .5, .26); light.map = pattern(); light.castShadow = true; light.shadow.mapSize.set(touch ? 512 : 1024, touch ? 512 : 1024); light.shadow.camera.near = .3; light.shadow.camera.far = 60; light.shadow.bias = -.0006; light.shadow.normalBias = .04; light.shadow.radius = 2; scene.add(light, light.target);
   // the beam itself, only what the ice dust in it sends back to you
   const LEN = 16, g = new THREE.CylinderGeometry(1, .02, 1, 28, 1, true); g.translate(0, .5, 0); g.rotateX(-Math.PI / 2);
   const beam = new THREE.Mesh(g, new THREE.ShaderMaterial({transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: {uT: U.uT, uNoise: U.uNoise, uOn: {value: 1}}, vertexShader: 'varying vec3 vW, vN; varying float vL; void main() { vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; vL = -position.z; vN = normalize(mat3(modelMatrix) * vec3(position.xy, 0.)); gl_Position = projectionMatrix * viewMatrix * w; }',
