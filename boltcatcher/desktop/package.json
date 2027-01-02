@@ -1,0 +1,21 @@
+{
+  "name": "dead-frost",
+  "productName": "Dead Frost",
+  "version": "0.9.0",
+  "private": true,
+  "description": "Dead Frost as a desktop app",
+  "main": "main.cjs",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "npm run build && electron .",
+    "pack:win": "npm run build && electron-packager . \"Dead Frost\" --platform=win32 --arch=x64 --out=out --overwrite --prune=true --ignore=\"^/(out|build.mjs|README.md)\"",
+    "pack:mac": "npm run build && electron-packager . \"Dead Frost\" --platform=darwin --arch=arm64,x64 --out=out --overwrite --prune=true --ignore=\"^/(out|build.mjs|README.md)\"",
+    "pack:linux": "npm run build && electron-packager . \"Dead Frost\" --platform=linux --arch=x64 --out=out --overwrite --prune=true --ignore=\"^/(out|build.mjs|README.md)\""
+  },
+  "devDependencies": {
+    "@electron/packager": "^18.3.6",
+    "electron": "45.8.3",
+    "esbuild": "^0.25.0",
+    "three": "0.187.0"
+  }
+}
