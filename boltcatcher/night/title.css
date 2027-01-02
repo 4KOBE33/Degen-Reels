@@ -151,3 +151,8 @@ body:not(.play) #hud{visibility:hidden}
 /* hit marks: four thin blades that snap out, no ring */
 body #cross .mark{fill:#eef7fd;stroke:none}body #cross .mark.head{fill:#ffc23d;stroke:none}body #cross .mark.kill{fill:#ff4a33;stroke:none;animation:mk .34s cubic-bezier(.1,.9,.2,1) both}body #cross .mark.crit{fill:#ffcf5a;stroke:none;animation:mk .40s cubic-bezier(.1,.9,.2,1) both}
 @keyframes mk{0%{transform:scale(.55);opacity:1;filter:brightness(2.2)}35%{transform:scale(1.28);filter:none}70%{opacity:1}100%{transform:scale(1.18);opacity:0}}
+/* the scope picker: big pictures */
+#panel.ctl:has(#sights:not([hidden])),#sights{max-width:min(1240px,94vw)}#sightlist{gap:18px}#sightlist img{aspect-ratio:40/27;transition:transform .5s cubic-bezier(.2,.8,.2,1),filter .3s;filter:brightness(.72) saturate(.8)}
+#menu #sightlist button{overflow:hidden;position:relative;border-color:rgba(190,220,240,.16);transition:border-color .2s,transform .25s}#menu #sightlist button:is(:hover,:focus-visible,[aria-pressed=true]) img{filter:none;transform:scale(1.05)}#menu #sightlist button:hover{transform:translateY(-3px)}
+#sightlist b{position:relative;margin:12px 16px 2px;font:900 30px/1 "Big Shoulders","Arial Narrow",sans-serif;text-transform:uppercase;letter-spacing:.01em}#sightlist span{margin:0 16px 4px;font-size:16px}
+@media(max-width:820px){#sightlist{gap:10px}#sightlist b{font-size:24px;margin:9px 10px 1px}#sightlist span{margin:0 10px}}
